@@ -1,7 +1,7 @@
 {
   "name": "gvoice",
   "productName": "GVoice",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "type": "module",
   "main": "lib/main.js",
   "scripts": {
@@ -78,7 +78,7 @@
       }
     ],
     "mac": {
-      "target": "dir",
+      "target": ["zip", "dmg"],
       "icon": "assets/logo.icns"
     },
     "win": {

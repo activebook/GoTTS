@@ -1,0 +1,88 @@
+name: Build & Release (macOS)
+
+# Best-practice split:
+#   - ANY push to main/develop / any PR  -> compile + package a macOS build (smoke test, no publish)
+#   - A version TAG push (vX.Y.Z) -> build, sign (if cert secret present), publish a GitHub Release
+# Building + publishing a signed release on EVERY commit is NOT best practice: it wastes
+# macOS runner minutes, pollutes the Releases page, and requires bumping the version each time.
+# Tags are the conventional "this commit is shippable" signal.
+# NOTE: this repo cuts releases on the `develop` branch, so both main and develop are watched.
+
+on:
+  push:
+    branches: ["main", "develop"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main", "develop"]
+  workflow_dispatch:
+
+# Needed so the workflow can create GitHub Releases and upload assets.
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build macOS app
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # package-lock.json MUST be committed (it currently is, after the .gitignore fix)
+      # so that `npm ci` gives reproducible builds.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build CSS
+        run: npm run build:css
+
+      - name: Compile TypeScript
+        run: npx tsc
+
+      # Signing env is only consumed when the CSC_LINK secret is set.
+      # Without it, electron-builder produces an UNSIGNED build (fine for local testing,
+      # but Gatekeeper will block it on other machines until you add signing + notarization).
+      - name: Build distributable (dmg + zip)
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          # Notarization creds (only used if you also enable mac.notarize in package.json)
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: npm run build:mac
+
+      # Every run yields a downloadable artifact (so "new commit" always produces a build).
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GVoice-mac-${{ github.sha }}
+          path: |
+            dist/*.app
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: warn
+
+      # Only publish when the trigger is a version tag.
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.dmg
+            dist/*.zip
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

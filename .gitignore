@@ -25,7 +25,9 @@ design.md
 lib/
 node_modules/
 SHASUMS256.txt
-**/package-lock.json
+# Keep the ROOT lockfile committed for reproducible CI builds (npm ci).
+# Nested lockfiles (e.g. inside node_modules) stay ignored via the node_modules rule above.
+!package-lock.json
 compile_commands.json
 .envrc
 
