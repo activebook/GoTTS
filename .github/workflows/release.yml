@@ -1,22 +1,20 @@
 name: Build & Release (macOS)
 
-# Best-practice split:
-#   - ANY push to main/develop / any PR  -> compile + package a macOS build (smoke test, no publish)
-#   - A version TAG push (vX.Y.Z) -> build, sign (if cert secret present), publish a GitHub Release
-# Building + publishing a signed release on EVERY commit is NOT best practice: it wastes
-# macOS runner minutes, pollutes the Releases page, and requires bumping the version each time.
-# Tags are the conventional "this commit is shippable" signal.
-# NOTE: this repo cuts releases on the `develop` branch, so both main and develop are watched.
+# GitFlow-lite / best-practice model for this repo:
+#   - develop : active feature development. Every push/PR -> build + smoke-test (artifact upload), NO publish.
+#   - main    : stable, reviewed branch. Releases are cut ONLY by merging develop -> main (via PR).
+#   - On push to main (i.e. the merged PR) -> build and PUBLISH a GitHub Release (dmg + zip).
+# The release version comes from package.json ("version"); bump it on develop before merging to main.
+# No code signing (per project decision) -> unsigned build; Gatekeeper will block it on other Macs.
 
 on:
   push:
     branches: ["main", "develop"]
-    tags: ["v*"]
   pull_request:
     branches: ["main", "develop"]
   workflow_dispatch:
 
-# Needed so the workflow can create GitHub Releases and upload assets.
+# Needed so the workflow can create GitHub Releases.
 permissions:
   contents: write
 
@@ -38,7 +36,7 @@ jobs:
           node-version: 22
           cache: npm
 
-      # package-lock.json MUST be committed (it currently is, after the .gitignore fix)
+      # package-lock.json MUST be committed (it is, after the earlier .gitignore fix)
       # so that `npm ci` gives reproducible builds.
       - name: Install dependencies
         run: npm ci
@@ -49,19 +47,16 @@ jobs:
       - name: Compile TypeScript
         run: npx tsc
 
-      # Build UNSIGNED. We explicitly disable identity auto-discovery so electron-builder
-      # does NOT scan the runner keychain for a Developer ID (there is none), and does NOT
-      # treat an empty CSC_LINK as a certificate path (that caused a "not a file" failure).
-      # `--publish never` stops electron-builder's own GitHub publisher from firing (it would
-      # fail looking for GH_TOKEN); the release + asset upload is done by the gh-release step.
-      # To sign later: add CSC_LINK + CSC_KEY_PASSWORD secrets, remove the auto-discovery line,
-      # and set "mac": { "notarize": true } in package.json with APPLE_* secrets.
+      # Build UNSIGNED. CSC_IDENTITY_AUTO_DISCOVERY=false stops electron-builder from scanning
+      # the runner keychain for a Developer ID (none exists) and from treating an empty CSC_LINK
+      # as a certificate path. `--publish never` stops electron-builder's own GitHub publisher
+      # (it would fail looking for GH_TOKEN); the release + upload is done in the step below.
       - name: Build distributable (dmg + zip, unsigned)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npm run build:mac -- --publish never
 
-      # Every run yields a downloadable artifact (so "new commit" always produces a build).
+      # Every run yields a downloadable artifact (so any commit/PR produces a build to inspect).
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -72,16 +67,19 @@ jobs:
             dist/*.zip
           if-no-files-found: warn
 
-      # Only publish when the trigger is a version tag.
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/*.dmg
-            dist/*.zip
-          draft: false
-          prerelease: false
-          generate_release_notes: true
+      # Publish ONLY when this run is for the main branch (i.e. a develop->main PR was merged).
+      # Version is read from package.json so the release tag stays in sync with the app version.
+      # If that version was already released, skip (avoids a duplicate-release error).
+      - name: Publish GitHub Release (main only)
+        if: github.ref == 'refs/heads/main'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists - skipping publish."
+          else
+            gh release create "$TAG" dist/*.dmg dist/*.zip \
+              --title "$TAG" --generate-notes
+          fi
