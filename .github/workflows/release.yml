@@ -1,17 +1,19 @@
 name: Build & Release (macOS)
 
-# GitFlow-lite / best-practice model for this repo:
-#   - develop : active feature development. Every push/PR -> build + smoke-test (artifact upload), NO publish.
-#   - main    : stable, reviewed branch. Releases are cut ONLY by merging develop -> main (via PR).
-#   - On push to main (i.e. the merged PR) -> build and PUBLISH a GitHub Release (dmg + zip).
+# Best-practice model for this repo:
+#   - develop : DEV branch. Code is committed here and BUILT LOCALLY on the dev's Mac.
+#               CI does NOT run on develop -> saves GitHub Actions minutes / quotas.
+#   - main    : the ONLY branch CI cares about.
+#               * PR into main  -> build + smoke-test (artifact upload), NO publish (pre-release gate).
+#               * Push to main  (i.e. the merged develop->main PR) -> build + PUBLISH a GitHub Release.
 # The release version comes from package.json ("version"); bump it on develop before merging to main.
 # No code signing (per project decision) -> unsigned build; Gatekeeper will block it on other Macs.
 
 on:
   push:
-    branches: ["main", "develop"]
+    branches: ["main"]
   pull_request:
-    branches: ["main", "develop"]
+    branches: ["main"]
   workflow_dispatch:
 
 # Needed so the workflow can create GitHub Releases.

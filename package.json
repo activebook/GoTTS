@@ -1,7 +1,7 @@
 {
   "name": "gvoice",
   "productName": "GVoice",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "type": "module",
   "main": "lib/main.js",
   "scripts": {
