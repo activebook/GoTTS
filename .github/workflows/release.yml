@@ -52,13 +52,14 @@ jobs:
       # Build UNSIGNED. We explicitly disable identity auto-discovery so electron-builder
       # does NOT scan the runner keychain for a Developer ID (there is none), and does NOT
       # treat an empty CSC_LINK as a certificate path (that caused a "not a file" failure).
-      # To sign later: add CSC_LINK + CSC_KEY_PASSWORD secrets, remove the line below, and set
-      # "mac": { "notarize": true } in package.json with APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/
-      # APPLE_TEAM_ID secrets.
+      # `--publish never` stops electron-builder's own GitHub publisher from firing (it would
+      # fail looking for GH_TOKEN); the release + asset upload is done by the gh-release step.
+      # To sign later: add CSC_LINK + CSC_KEY_PASSWORD secrets, remove the auto-discovery line,
+      # and set "mac": { "notarize": true } in package.json with APPLE_* secrets.
       - name: Build distributable (dmg + zip, unsigned)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npm run build:mac
+        run: npm run build:mac -- --publish never
 
       # Every run yields a downloadable artifact (so "new commit" always produces a build).
       - name: Upload build artifact
