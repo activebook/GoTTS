@@ -49,17 +49,15 @@ jobs:
       - name: Compile TypeScript
         run: npx tsc
 
-      # Signing env is only consumed when the CSC_LINK secret is set.
-      # Without it, electron-builder produces an UNSIGNED build (fine for local testing,
-      # but Gatekeeper will block it on other machines until you add signing + notarization).
-      - name: Build distributable (dmg + zip)
+      # Build UNSIGNED. We explicitly disable identity auto-discovery so electron-builder
+      # does NOT scan the runner keychain for a Developer ID (there is none), and does NOT
+      # treat an empty CSC_LINK as a certificate path (that caused a "not a file" failure).
+      # To sign later: add CSC_LINK + CSC_KEY_PASSWORD secrets, remove the line below, and set
+      # "mac": { "notarize": true } in package.json with APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/
+      # APPLE_TEAM_ID secrets.
+      - name: Build distributable (dmg + zip, unsigned)
         env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          # Notarization creds (only used if you also enable mac.notarize in package.json)
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npm run build:mac
 
       # Every run yields a downloadable artifact (so "new commit" always produces a build).
