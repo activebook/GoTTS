@@ -1,0 +1,119 @@
+# 08 — Roadmap (phases, deliverables, exit criteria)
+
+Order of work is deliberate: **docs → skeleton → keyless→byok parity → full UX → discovery → extras → release.**
+A phase ends only when its exit criteria are demonstrably met. Don't start a later phase to dodge a failing criterion.
+
+Legend: ☐ task · **Exit** = gate to move on.
+
+---
+
+## P0 — Documentation (DONE 2026-12-24, this branch)
+- ☑ `docs/00`–`09`, `AGENTS.md`, `docs/design/*.png`
+- ☑ Repo renamed GoTTS; branches `v1` (frozen) / `v2` (work) / `main` (releases); `develop` removed; `upstream` removed
+- **Exit:** docs committed on `v2`; user has read 00–02 + AGENTS.md. *(no code written in P0)*
+
+---
+
+## P1 — Skeleton & cleanup
+
+**Goal:** empty-but-real GoTTS app builds, launches, shows the shell; v1 files gone from `v2`.
+
+Tasks
+- ☐ Delete v1 files from `v2` (list in `07 §2`); rewrite `.gitignore` (node_modules, dist, target, .DS_Store, .env*, .workbuddy/, `src-tauri/gen/*` except `gen/schemas`); remove `design.md` ignore line; keep LICENSE/.gitattributes; `assets/` trimmed to what README needs.
+- ☐ Init: `package.json` (name `gotts`, version `2.0.0`, private, scripts per `07 §5`), Vite + Svelte 5 + TS strict + Tailwind 4 (`@tailwindcss/vite`), `index.html`, `src/{main.ts, app.css, App.svelte}` with the token variables (`01 §7`) and a placeholder layout.
+- ☐ Rust workspace: root `Cargo.toml`; `crates/gotts-core` (lib skeleton: `error.rs` with `AppError` codes, `settings.rs`, `store/db.rs` with migrations v1 applied at open, `Cache`); `src-tauri` (package `gotts`, version 2.0.0) with plugins: opener, dialog, clipboard-manager, log, window-state, single-instance; `tauri.conf.json` + `capabilities/default.json` per `07 §4`; `icons/` via `tauri icon`.
+- ☐ `tauri-specta` export bin + `pnpm bindings`; first commands: `app_info`, `get_settings`, `update_settings`, `reveal_clips_dir`; `lib.rs` setup: AppPaths (+ `GOTTS_DATA_DIR`), logging, DB open, state.
+- ☐ Frontend shell: dark window with title-bar drag region, 260px rail / right pane split, tokens applied, `app_info` version rendered.
+- ☐ CI (`ci.yml`) green on a PR to `v2`; `rustup target add` both darwin targets locally; `pnpm tauri build --target universal-apple-darwin` locally succeeds.
+- ☐ Rotate the old GitHub PAT (was in v1 `build/.env`).
+- **Exit:** `pnpm tauri dev` opens the shell; universal build produces a DMG locally and in CI; `cargo test -p gotts-core` passes (trivial tests); no Electron file remains on `v2`.
+
+---
+
+## P2 — Core engine + Edge TTS + Gemini (parity & keyless)
+
+**Goal:** the app is genuinely usable: type text → Generate → hear it → it's saved → restart keeps it. Edge works with **no key**. Cancel works. Both WAV (Gemini) and MP3 (Edge) outputs exist.
+
+Tasks
+- ☐ `text::normalize_for_tts`, `split_chunks`, `derive_title`, `slugify`, `build_filename` + unit tests (`05 §16`).
+- ☐ `engine`: `JobManager` (single job, `CancellationToken`), `Assembler` (Pcm16 WAV header + Mp3), `compute_peaks` + `probe` (symphonia), `retry`, `pacer` skeleton; `cache/tmp/<job>.part` → atomic rename into `clips/YYYY/MM/`.
+- ☐ `store::clips` insert/list/get/delete; `library://changed` emission.
+- ☐ **Edge adapter** — spike first: pick crate or own `protocol.rs` (sec-ms-gec, SSML, binary frames, metadata boundaries, voices list). Verify **proxy path** (reqwest proxy vs WS connector). Wire `voices` (cache 7 d) + `synthesize` streaming to sink.
+- ☐ **Gemini adapter** — `POST /v1beta/interactions` with `stream:true`, parse `step.delta` audio + unary fallback from fixtures; `speech_metadata.style`; manifest voices (30) + models (2); keychain storage for `gemini`.
+- ☐ Commands: `list_providers`, `set_provider_key`, `clear_provider_key`, `test_provider`, `list_voices`, `synthesize`, `cancel_job`, `list_clips`, `get_clip`, `delete_clip`, `rename_clip`, `count_chunks`, `preview_voice`; events `job://progress|done|error|cancelled`, `providers://changed`, `library://changed` (payloads per `02 §6`).
+- ☐ Minimal frontend: library rail (list, select, delete), composer (textarea, char count, voice pill with provider/voice/speed for the 2 providers), Generate/Stop button, progress bar, player with `<audio>` + `assetUrl`, error banner mapping, toasts, empty state.
+- ☐ Keychain: set/test/clear Gemini key from a minimal Providers card; bad key → `E_AUTH` banner.
+- ☐ Fixtures tests: split/chunk invariants, WAV header bytes, peaks on synthetic PCM, Edge frames parsing (recorded binary), Gemini SSE + unary JSON parsing, error mapping table.
+- **Exit:** fresh profile, no key: Edge synth works end-to-end incl. cancel + persistence; with Gemini key: WAV output plays and has correct duration/peaks; killing the app mid-job leaves no `.part` (cleaned next start); `cargo test -p gotts-core` green in CI.
+
+---
+
+## P3 — Full UX polish
+
+**Goal:** matches the mockups (`docs/design/*.png`) and `01-product-ux.md`.
+
+Tasks
+- ☐ Rail: search box (⌘F) with FTS query, filter chips with counts (`All / Edge / Gemini / …`), date grouping (Today/Yesterday/This week/Earlier), row anatomy (title, meta, duration, relative time, context menu: Copy text / Rename / Reveal / Delete), footer (`N clips · size` + Open folder), `Load more`/sentinel pagination.
+- ☐ Composer: preset chips (seeded 3 builtins; save/rename/delete via menu), style row (only when `caps.style_prompt`), chars + `N request` via `count_chunks`, limits (warn > 20 000, disable > 50 000), `Generate ⌘↵` ↔ busy `■ Stop Esc`, error banner (code → message → action buttons), empty-text state.
+- ☐ Player: 64px card with 96-bar waveform from peaks, play/pause, seek on waveform click, time `0:12 / 0:48`, speed cycle `1.0→1.25→1.5→1.75→2.0→0.75`, `Reveal`, `…` menu (Rename, Copy text, Delete), Space toggle, ←/→ seek 5 s.
+- ☐ **Voice picker popover** (420px, anchored to pill, Esc/outside click closes, ↑↓↵ keyboard, search, grouped EDGE·FREE / GEMINI / …, `Preview` on hover after 300 ms, auto-close on select, focus returns to pill).
+- ☐ Providers page (`ProvidersView`): nav, cards (status dot, tier tag, note, model select, key field password + Save & test + Remove, Test), state per `01 §5`.
+- ☐ Settings page: General (theme, autoPlay, cleanMarkdown, migration/import button), Shortcuts list (read-only), About (version, links, licenses).
+- ☐ Command palette `⌘K` / `⌘⇧K`, shortcuts per `01 §6` (incl. `⌘1/⌘2`, `⌘,`, `⌘O`, `⌘⌫`).
+- ☐ Light theme tokens + `theme: system|light|dark` handling (`prefers-color-scheme`).
+- ☐ Empty states: no clips, no text, provider missing key, voices empty/offline.
+- ☐ Accessibility pass: focus rings, labels, aria roles for list/tab/popover, contrast check (text-dim on surface ≥ 4.5:1 where used for text).
+- ☐ Perf check per `07 §10` (500-row list, cold start, idle RSS).
+- **Exit:** side-by-side with the 3 mockups: no missing element; every control in `01` exists and works; `pnpm check` clean; keyboard-only flow "paste → generate → play → next clip" works.
+
+---
+
+## P4 — OpenRouter + OpenAI-compatible + top-5-free discovery
+
+Tasks
+- ☐ `providers::openrouter`: `free_models()` (fetch/filter/rank/top5/cache 24 h/pin states, `05 §8`) + `synthesize` (`/api/v1/audio/speech`, `response_format: "pcm"`, content-type parsing, `speed` best-effort) + fixture tests.
+- ☐ Commands: `openrouter_free_models(forceRefresh)`, `openrouter_pin_model(modelId)`; `list_voices("openrouter", refresh)` returns the pinned model's `supported_voices`.
+- ☐ UI: Providers page OpenRouter card with the embedded **"Top 5 free TTS models right now"** panel: rows (`name`, `#n · updated`, `Use` / `In use ✓`), `Refresh` + "updated Xh ago", states: loading / loaded / stale / empty / error / pinned-unavailable / no-key (`01 §5.2`).
+- ☐ Voice picker: `OPENROUTER · TOP 5 FREE` group (models → voices), pinned row on top, `Use` from picker updates pin; active voice must belong to the pinned model.
+- ☐ `providers::openai_compat`: base URL, optional key, model/voice/format/speed settings; card + voice row; test.
+- ☐ Error copy for OpenRouter specifics (402 no credits, "model may have changed — Refresh").
+- **Exit:** with a real OpenRouter key: top-5 list loads from live API; `Use` on a model → pick a voice → generate WAV works; offline refresh → stale banner + cached list usable; pinned model that vanished shows `no-longer-free` and is not auto-deleted; openai_compat against a local OpenAI-compatible server works without a key.
+
+---
+
+## P5 — BYOK extras + Power UX
+
+Tasks
+- ☐ Adapters: `deepgram`, `elevenlabs`, `cartesia`, `fish` (probe scripts first; `03 §5.5–5.8`; fixtures + tests) + registry entries + Providers cards + voices caches.
+- ☐ Optional: Gemini extended voice list (`GET /v1beta/voices`) merged into manifest; ElevenLabs model select from manifest.
+- ☐ Global shortcut (toggle window / start-stop) via `tauri-plugin-global-shortcut` — Settings → Shortcuts.
+- ☐ Word/sentence boundary highlight in the player (Edge data already emitted; add to job event, not persisted) — only if it stays ≤ 0 extra requests.
+- ☐ Nice-to-have: cost hint per clip (`≈` estimate from static manifest), `Open clips folder` verb, "Try with Edge TTS" one-click on provider failures.
+- **Exit:** each BYOK provider passes `test_provider`, synthesizes a 2-chunk text, plays, persists; caps table in `03 §2` matches reality.
+
+---
+
+## P6 — GoTTS 2.0.0 release
+
+Tasks
+- ☐ README rewrite: what GoTTS is, screenshots (`docs/design/`), install (unsigned caveat), providers & free tiers table, first-run guide (Edge zero-config; where to get free keys), v1 migration note, data locations, dev setup, license.
+- ☐ v1 migration verified against a copy of real `~/Library/Application Support/GVoice` (45 clips + settings.yaml) — see `09 §7`.
+- ☐ Version 2.0.0 via `scripts/bump-version.sh`; CHANGELOG/release notes.
+- ☐ PR `v2 → main`; merge; release workflow publishes `v2.0.0` DMG; verify download; sync `v2` back from `main`.
+- ☐ (optional) update GitHub Pages site to GoTTS.
+- **Exit:** v2.0.0 release exists on GitHub with universal DMG; README accurate; `main` == 2.0.0; `v1` branch untouched.
+
+---
+
+## Backlog (explicitly NOT scheduled — see `06-decisions.md`)
+
+Local models (ADR-004) · browser-generator scraping (ADR-005) · AI filenames (ADR-011) · code signing/auto-update (ADR-018) · Windows CI (after macOS) · multi-speaker / voice cloning UI (ADR-026) · queue with concurrency · per-provider proxy · cost accounting · cloud sync.
+
+## Dependency graph (what blocks what)
+
+```
+P1 skeleton ──► P2 engine+edge+gemini ──► P3 UX polish ──► P4 openrouter+openai_compat ──► P5 byok extras ──► P6 release
+                    │                            ▲
+                    └── fixtures/tests ──────────┘
+```
+P4's OpenRouter *engine* work (discovery + speech client) can be developed in parallel with P3; its UI lands after P3.
