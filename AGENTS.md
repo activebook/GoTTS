@@ -195,4 +195,4 @@ If a command doesn't exist yet, it's because you're before/at P1 — create it a
 - Don't write temp files anywhere except `cache/tmp/`, and never rename across volumes.
 - Don't change the bundle identifier, branch layout, or storage paths without a new ADR.
 - Don't add tests that hit the network in CI; live probes are `#[ignore]` + env keys.
-- Don't "fix" the v1 `design.md` ignore line by deleting the rule for a new doc — name docs `NN-*.md`.
+- Don't "fix" the v1 `design.md` ignore line by deleting the rule for a new doc — name docs `NN-*.md`.45. **Settings has exactly one content measure.** It used to nest four widths (1040 shell → 880 column → 640 or 560 panel) and each panel capped itself differently, so the page changed width when you switched tabs and the centred shell left the dead space on the right only. Now: nav `w-[172px]` at the window's 24 px inset (under the Back button, same grammar as the library rail), content `max-w-[660px]`, and no panel sets its own width — add a new tab, keep `w-full`. Verify by comparing `[role=tabpanel] > div` rects across all tabs; they must be identical.
