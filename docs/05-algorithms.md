@@ -397,19 +397,22 @@ else:
 
 ---
 
-## 13. Voice picker ordering & search (frontend, pure TS in `voices.svelte.ts`)
+## 13. Voice picker ordering & search (frontend, `VoicePicker.svelte`)
 
-- Group order: `edge` → `gemini` → `openrouter` → other providers that have `hasKey` (registry order) → `openai_compat` (if configured).
-- Within a group: `lang` matching the OS locale (or starting `en`) first → `name` ascending (localeCompare).
-- Search across `name`, `id`, `lang`, provider name:
+The picker is two-level: level 1 is the provider column, level 2 is the selected provider's voices (`docs/01` §4 is the UX contract). Matching algorithm as built:
+
+- **Providers**: every entry in `app.providers`, store order (`edge` → `gemini` → `openrouter` → `openai_compat`). Search never hides a provider — the tab keeps its position and swaps its count for the hit count (dim `0` on no hits). A locked provider (`needsKey && !hasKey`) shows a lock instead of a count and contributes 0 rows.
+- **Tokens**: `query.toLowerCase().split(/\s+/).filter(Boolean)`; a voice matches when **every** token is a substring of its haystack: `name + id + lang + gender + tags + provider name` (lowercased).
+- **Rank** (only while searching; stable sort, ties keep catalog order):
   ```
-  score = 3 if name/id starts with q
-        = 2 if name/id contains q
-        = 1 if lang/provider contains q
-        = 0 otherwise (filtered out)
-  sort by score DESC, then name ASC; cap 60 rows
+  score = 0  name or id starts with the first token
+        = 1  any word of name starts with the first token
+        = 2  otherwise (substring hit somewhere in the haystack)
   ```
-- Case-insensitive; diacritics folded via `normalize('NFD')` + strip `\p{M}`.
+- **Cap**: the detail pane renders at most `DETAIL_CAP = 60` voice rows. Counts in the tab and the pane header are uncapped matches; a truncated list ends with `Showing 60 of N — keep typing to narrow`.
+- **Search is global in effect**: when the query is non-empty and the active provider has 0 hits (voices + OpenRouter model rows) while another provider has ≥ 1, `activeId` follows the first provider with hits. Clearing the query keeps the provider the search landed on.
+- **Cursor**: reset to 0 when the provider or query changes; clamped to the last row when results shrink; seeded once (first load) to the row whose voice is the active voice.
+- No diacritics folding, no locale-based ordering (previous spec claimed both — the code never did them; don't document what doesn't exist).
 
 ---
 

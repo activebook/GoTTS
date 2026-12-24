@@ -410,7 +410,7 @@ Same speech client as OpenRouter, minus discovery. For users who want their own 
 - Response parsing identical to §5.3 (content-type driven: pcm params, wav strip, mpeg).
 - `max_chars 4000`, `min_interval 0`.
 - Note in UI: `Any server that implements OpenAI's /audio/speech (Speaches, Kokoro-FastAPI, LM Studio gateways…). GoTTS does not install or manage local servers.`
-- No discovery; voice list is whatever the user typed (`Voice { id: voice, name: voice }`) — voice picker shows a single "Custom: <voice>" row for this provider.
+- No discovery; voice list is whatever the user typed (`Voice { id: voice, name: voice }`) — the voice picker's OpenAI-compatible detail pane shows that single voice row.
 
 **As built (P4):** `needs_key: false`, `accepts_key: true` (optional bearer); `ProviderStatus.acceptsKey` drives the key UI (`Add key (optional)` → password field → `Save & test`; `Key saved ✓` with Replace/Remove once set). Voice default `alloy`; `preferred_voice(cfg)` = configured voice or `alloy`. **Speed**: `settings.providers.openaiCompat.speed` is edited as a `Send speed` checkbox: `Some(1.0)` on, `None` off; the adapter only includes `speed` in the body when `cfg.speed` is `Some`, using `req.speed ?? cfg.speed`. Base URL: `trim_end_matches('/')` + `/audio/speech`; missing base URL → `Config("Set the Base URL in Providers first.")`; missing model → `Config("Set the Model in Providers first.")`; unknown format → `Config`; 400 mentioning `response_format` and `mp3` → `Config` hint to use `pcm`. `voices_are_bundled()` is true (no cache file). The UI form (`settings/OpenAiCompatForm.svelte`) saves via the whole-`providers` patch and shows `Requests go to <base>/audio/speech`.
 

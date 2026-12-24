@@ -134,10 +134,16 @@ Use `GOTTS_DATA_DIR=/tmp/gotts-qa` for a clean profile.
 - [ ] Player: play/pause, click waveform seeks, speed cycles, Space/←/→ keys, switching clips stops previous audio.
 - [ ] `⌘⌫` removes composer text; draft survives window resize.
 
-**Voice picker**
-- [ ] Opens from pill (click / Enter); Esc closes; outside click closes; focus returns to pill.
-- [ ] Search "aria", "zh", "Kore", a CJK name; ↑↓↵ selects; `Preview` plays ~1 s sample; changing provider updates pill labels (FREE vs key).
-- [ ] Offline: Edge group shows cached voices or "Couldn't load voices — Retry".
+**Voice picker (two-level: provider → voice)**
+- [ ] Opens from pill; search focused; Esc closes; outside click closes; focus returns to pill.
+- [ ] Left column lists all four providers with counts (lock glyph instead of a count for a key-required provider without a key); Edge preselected when the active voice is Edge's (accent dot on the holder).
+- [ ] Click a provider tab → right pane switches, header shows name + tier tag + `N voices`, search placeholder becomes `Search <Provider> voices…`, caret is in the search field.
+- [ ] Search narrows the active provider's rows and swaps its tab count for hits; typing `kore` from Edge jumps to Gemini (1 match); a no-match query shows `No voices match that search` and every tab shows a dim `0`.
+- [ ] Keyboard: ↑↓ moves voices; Tab reaches the active provider tab; ↑↓/Home/End switch provider; Enter (or →) returns to search; ↵ selects; preview ▶ appears on hover/cursor only and plays ~1 s.
+- [ ] OpenRouter detail: pinned model's voices first, `OTHER FREE MODELS` rows pin in place (count and rows update, popover stays open), `Refresh` reloads, `updated <rel>` is on the sub-line; locked pane shows `Open Providers`.
+- [ ] Empty/loading/error panes: skeletons while loading with no rows, `Couldn’t load voices` + `Retry` on error, `No voices available yet.` when a catalog is truly empty.
+- [ ] 960 px window: 600 px panel fits on screen (276–876 at 960), provider names not clipped.
+- [ ] Offline: Edge shows cached voices or `Couldn’t load voices` + `Retry`.
 
 **Settings / Providers**
 - [ ] Theme system/light/dark switch live; window geometry restored after restart (window-state).
