@@ -181,9 +181,11 @@
     </div>
   </div>
 
-  <!-- Filter chips (wrap, never clip: a 260 px rail cannot fit four pills in one row) -->
+  <!-- Filter chips: tight enough that the four providers share one row at 260 px
+       (All 7 · Edge 4 · Gemini 2 · OpenRouter 1 = 232 px of 235 available); wrap stays
+       as the fallback for a fifth provider rather than clipping like the old mask did. -->
   <div
-    class="flex shrink-0 flex-wrap items-center gap-1 px-3 pb-2"
+    class="flex shrink-0 flex-wrap items-center gap-[3px] px-3 pb-2"
     role="tablist"
     aria-label="Filter by provider"
   >
@@ -192,7 +194,7 @@
         type="button"
         role="tab"
         aria-selected={app.queryProvider === chip.id}
-        class="flex h-6 shrink-0 items-center gap-1 rounded-6 border px-2 text-11 font-medium transition-colors duration-100 {app.queryProvider ===
+        class="flex h-6 shrink-0 items-center gap-1 rounded-6 border px-1.5 text-11 font-medium transition-colors duration-100 {app.queryProvider ===
         chip.id
           ? 'border-accent/50 bg-accent-soft text-accent'
           : 'border-transparent bg-surface-2 text-text-dim hover:bg-surface-3 hover:text-text'}"
