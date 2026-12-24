@@ -1,42 +1,38 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, type AppInfo, type Settings } from './lib/api/client';
   import { en } from './lib/i18n/en';
+  import { app } from './lib/state/app.svelte';
   import { applyTheme } from './lib/theme';
   import MainView from './views/MainView.svelte';
 
-  let info = $state<AppInfo | null>(null);
-  let settings = $state<Settings | null>(null);
-  let bootError = $state<string | null>(null);
-
   onMount(() => {
-    void boot();
+    void app.boot();
+    return () => app.destroy();
   });
-
-  async function boot(): Promise<void> {
-    try {
-      const [loadedInfo, loadedSettings] = await Promise.all([api.appInfo(), api.getSettings()]);
-      info = loadedInfo;
-      settings = loadedSettings;
-    } catch (err) {
-      bootError = err instanceof Error ? err.message : String(err);
-    }
-  }
 
   // Re-applies whenever `settings.theme` changes; cleans up the OS listener on change.
   $effect(() => {
-    const theme = settings?.theme;
+    const theme = app.settings?.theme;
     if (!theme) return;
     return applyTheme(theme);
   });
 </script>
 
-{#if bootError}
+{#if app.bootError}
   <main class="grid h-full place-items-center bg-bg px-8">
-    <p class="text-13 text-danger">{en.boot.failed(bootError)}</p>
+    <p class="text-13 text-danger">{en.boot.failed(app.bootError)}</p>
   </main>
 {:else}
   <div class="h-full bg-bg text-text">
-    <MainView {info} {settings} />
+    <MainView />
+
+    {#if app.toast}
+      <div
+        class="pointer-events-none fixed bottom-6 left-1/2 -translate-x-1/2 rounded-full border border-line bg-surface-3 px-3 py-1.5 text-12 text-text shadow-lg"
+        role="status"
+      >
+        {app.toast}
+      </div>
+    {/if}
   </div>
 {/if}

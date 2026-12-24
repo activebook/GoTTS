@@ -451,6 +451,11 @@ export type ProviderStatus_Deserialize = {
 	selectedModel?: string | null,
 	/**  A voice list is available without a network call (bundled or cached). */
 	voicesCached: boolean,
+	/**
+	 *  A voice id that always exists — what the UI selects when switching provider, so
+	 *  no view has to hardcode a provider's default.
+	 */
+	defaultVoice: string,
 };
 
 /**
@@ -474,6 +479,11 @@ export type ProviderStatus_Serialize = {
 	selectedModel: string | null,
 	/**  A voice list is available without a network call (bundled or cached). */
 	voicesCached: boolean,
+	/**
+	 *  A voice id that always exists — what the UI selects when switching provider, so
+	 *  no view has to hardcode a provider's default.
+	 */
+	defaultVoice: string,
 };
 
 export type ProxyMode = "system" | "manual" | "off";

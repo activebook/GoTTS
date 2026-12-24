@@ -60,6 +60,9 @@ pub struct ProviderStatus {
     pub selected_model: Option<String>,
     /// A voice list is available without a network call (bundled or cached).
     pub voices_cached: bool,
+    /// A voice id that always exists — what the UI selects when switching provider, so
+    /// no view has to hardcode a provider's default.
+    pub default_voice: String,
 }
 
 /// Outcome of `test_provider`. The command itself only fails when the provider is
@@ -249,6 +252,7 @@ impl AppService {
             tested_ok: self.tested.lock().unwrap().get(provider).copied(),
             selected_model: self.provider_config(provider).model,
             voices_cached: adapter.voices_are_bundled() || self.voices.cached(provider).is_some(),
+            default_voice: adapter.default_voice().to_string(),
             has_key,
             id: descriptor.id,
             name: descriptor.name,
