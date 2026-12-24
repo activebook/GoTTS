@@ -101,6 +101,10 @@ impl Default for GeminiProvider {
 
 #[async_trait]
 impl TtsProvider for GeminiProvider {
+    fn default_voice(&self) -> &str {
+        Self::DEFAULT_VOICE
+    }
+
     fn descriptor(&self) -> ProviderDescriptor {
         ProviderDescriptor {
             id: Self::ID.into(),

@@ -7,6 +7,7 @@
 
 pub mod audio;
 pub mod cache;
+pub mod engine;
 pub mod error;
 pub mod paths;
 pub mod providers;
@@ -18,6 +19,7 @@ pub mod voices;
 
 pub use audio::{Assembler, ChunkEncoding};
 pub use cache::{CacheEntry, JsonCache};
+pub use engine::{Job, JobManager, JobPhase, JobProgress, JobSink, Pacer, SynthArgs};
 pub use error::{AppError, ErrorAction, ErrorCode, ProviderError};
 pub use paths::AppPaths;
 pub use providers::{

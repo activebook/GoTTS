@@ -65,6 +65,10 @@ impl Default for EdgeProvider {
 
 #[async_trait]
 impl TtsProvider for EdgeProvider {
+    fn default_voice(&self) -> &str {
+        Self::DEFAULT_VOICE
+    }
+
     fn descriptor(&self) -> ProviderDescriptor {
         ProviderDescriptor {
             id: Self::ID.into(),

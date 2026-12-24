@@ -209,6 +209,10 @@ mod tests {
 
     #[async_trait]
     impl TtsProvider for FakeAdapter {
+        fn default_voice(&self) -> &str {
+            "a"
+        }
+
         fn descriptor(&self) -> ProviderDescriptor {
             ProviderDescriptor {
                 id: "fake".into(),

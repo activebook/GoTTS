@@ -228,6 +228,16 @@ impl AppError {
             .action(ErrorAction::Retry)
     }
 
+    /// A provider announced a different audio format for a later chunk
+    /// (`docs/05-algorithms.md` §4.3) — we never mix formats silently.
+    pub fn inconsistent_format(provider: &str) -> Self {
+        Self::new(
+            ErrorCode::Upstream,
+            format!("{provider} changed the audio format mid-clip."),
+        )
+        .action(ErrorAction::Retry)
+    }
+
     pub fn text_too_long() -> Self {
         Self::new(
             ErrorCode::TextTooLong,

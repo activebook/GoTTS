@@ -221,6 +221,10 @@ pub trait TtsProvider: Send + Sync {
     /// Voice catalog: network (Edge) or a static manifest (Gemini).
     async fn voices(&self, ctx: &ProviderContext) -> Result<Vec<Voice>, ProviderError>;
 
+    /// A voice id that is known to exist. Used by connection tests when the active voice
+    /// belongs to a different provider, so a test never fails on a stale selection.
+    fn default_voice(&self) -> &str;
+
     /// Disk-cache TTL for [`TtsProvider::voices`], in milliseconds
     /// (`docs/03-providers.md` §6). Ignored when [`TtsProvider::voices_are_bundled`].
     fn voices_ttl_ms(&self) -> i64 {
@@ -254,6 +258,11 @@ impl ProviderRegistry {
             Arc::new(edge::EdgeProvider::new()),
             Arc::new(gemini::GeminiProvider::new()),
         ];
+        Self { providers }
+    }
+
+    /// Build a registry from explicit adapters (tests, and later a plugin loader).
+    pub fn from_providers(providers: Vec<Arc<dyn TtsProvider>>) -> Self {
         Self { providers }
     }
 

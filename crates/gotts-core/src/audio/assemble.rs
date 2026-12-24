@@ -116,6 +116,44 @@ impl Assembler {
         Ok(())
     }
 
+    /// Audio bytes written so far (the WAV header placeholder is not counted).
+    ///
+    /// Pass this value back to [`Assembler::rewind_to`] to discard a failed attempt.
+    pub fn data_len(&self) -> u64 {
+        match &self.inner {
+            Inner::Pcm16 { data_len, .. } | Inner::Mp3 { data_len, .. } => *data_len,
+        }
+    }
+
+    /// Discard everything written after `mark` bytes.
+    ///
+    /// The engine retries a chunk on its own (`docs/05-algorithms.md` §9); without this the
+    /// bytes a failed attempt already streamed would be duplicated in the clip.
+    pub fn rewind_to(&mut self, mark: u64) -> Result<(), AppError> {
+        let mark = mark.min(self.data_len());
+        match &mut self.inner {
+            Inner::Pcm16 { file, data_len, .. } => {
+                file.set_len(WAV_HEADER_LEN as u64 + mark)?;
+                file.seek(SeekFrom::End(0))?;
+                *data_len = mark;
+            }
+            Inner::Mp3 {
+                file,
+                data_len,
+                chunks,
+            } => {
+                file.set_len(mark)?;
+                file.seek(SeekFrom::End(0))?;
+                *data_len = mark;
+                if mark == 0 {
+                    // Nothing is left, so the next push is the first chunk again.
+                    *chunks = 0;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Flush, patch the WAV header and report what was written.
     pub fn finalize(self) -> Result<Assembled, AppError> {
         let Self { path, inner } = self;
@@ -295,5 +333,70 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code, crate::error::ErrorCode::Upstream);
+    }
+
+    #[test]
+    fn rewind_discards_a_failed_attempt_of_a_pcm_chunk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.part");
+        let encoding = ChunkEncoding::Pcm16 {
+            sample_rate: 24_000,
+            channels: 1,
+        };
+
+        let mut asm = Assembler::create(&path, encoding).unwrap();
+        asm.push(&pcm(100)).unwrap();
+        let mark = asm.data_len();
+        assert_eq!(mark, 200);
+
+        // A chunk that fails half-way through…
+        asm.push(&pcm(1_000)).unwrap();
+        assert_eq!(asm.data_len(), 2_200);
+        // …is retried from the mark.
+        asm.rewind_to(mark).unwrap();
+        assert_eq!(asm.data_len(), mark);
+        asm.push(&pcm(50)).unwrap();
+
+        let assembled = asm.finalize().unwrap();
+        assert_eq!(assembled.bytes, 300 + WAV_HEADER_LEN as u64);
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(bytes.len(), assembled.bytes as usize);
+        assert_eq!(
+            u32::from_le_bytes(bytes[40..44].try_into().unwrap()),
+            300,
+            "the header must describe what survived the rewind"
+        );
+    }
+
+    #[test]
+    fn rewind_to_zero_restarts_an_mp3_stream() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.part");
+
+        let mut asm = Assembler::create(&path, ChunkEncoding::Mp3).unwrap();
+        asm.push(b"partial").unwrap();
+        asm.rewind_to(0).unwrap();
+        assert_eq!(asm.data_len(), 0);
+
+        // `chunks` was reset, so this push is treated as the first one (no ID3 skipping).
+        let tagged = [
+            b'I', b'D', b'3', 0x04, 0x00, 0x00, 0, 0, 0, 4, b't', b'e', b's', b't', 0xFF, 0xFB,
+        ];
+        asm.push(&tagged).unwrap();
+        let assembled = asm.finalize().unwrap();
+        assert_eq!(assembled.bytes, tagged.len() as u64);
+        assert_eq!(std::fs::read(&path).unwrap(), tagged.to_vec());
+    }
+
+    #[test]
+    fn rewind_never_grows_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.part");
+        let mut asm = Assembler::create(&path, ChunkEncoding::Mp3).unwrap();
+        asm.push(b"abc").unwrap();
+
+        asm.rewind_to(999).unwrap();
+        assert_eq!(asm.data_len(), 3, "a mark beyond the end is clamped");
+        assert_eq!(std::fs::read(&path).unwrap(), b"abc".to_vec());
     }
 }
