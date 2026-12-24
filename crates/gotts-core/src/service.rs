@@ -64,6 +64,9 @@ pub struct ProviderStatus {
     pub docs_url: Option<String>,
     /// A key is stored in the keychain. Never the key itself.
     pub has_key: bool,
+    /// A key may be stored for this provider — always true when `needs_key`, and also
+    /// true for optional-key providers such as OpenAI-compatible servers.
+    pub accepts_key: bool,
     /// `None` until `test_provider` ran in this session.
     pub tested_ok: Option<bool>,
     /// Model the next generation will use, when the provider offers a choice.
@@ -265,7 +268,8 @@ impl AppService {
     pub async fn status(&self, provider: &str) -> Result<ProviderStatus, AppError> {
         let adapter = self.adapter(provider)?;
         let descriptor = adapter.descriptor();
-        let has_key = adapter.accepts_key() && self.api_key(provider).await.is_some();
+        let accepts_key = adapter.accepts_key();
+        let has_key = accepts_key && self.api_key(provider).await.is_some();
         let cfg = self.provider_config(provider);
         Ok(ProviderStatus {
             tested_ok: self.tested.lock().unwrap().get(provider).copied(),
@@ -274,6 +278,7 @@ impl AppService {
             default_voice: adapter.preferred_voice(&cfg),
             models: adapter.models(),
             has_key,
+            accepts_key,
             id: descriptor.id,
             name: descriptor.name,
             tier: descriptor.tier,

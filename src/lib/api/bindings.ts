@@ -635,6 +635,11 @@ export type ProviderStatus_Deserialize = {
 	docsUrl?: string | null,
 	/**  A key is stored in the keychain. Never the key itself. */
 	hasKey: boolean,
+	/**
+	 *  A key may be stored for this provider — always true when `needs_key`, and also
+	 *  true for optional-key providers such as OpenAI-compatible servers.
+	 */
+	acceptsKey: boolean,
 	/**  `None` until `test_provider` ran in this session. */
 	testedOk?: boolean | null,
 	/**  Model the next generation will use, when the provider offers a choice. */
@@ -665,6 +670,11 @@ export type ProviderStatus_Serialize = {
 	docsUrl: string | null,
 	/**  A key is stored in the keychain. Never the key itself. */
 	hasKey: boolean,
+	/**
+	 *  A key may be stored for this provider — always true when `needs_key`, and also
+	 *  true for optional-key providers such as OpenAI-compatible servers.
+	 */
+	acceptsKey: boolean,
 	/**  `None` until `test_provider` ran in this session. */
 	testedOk: boolean | null,
 	/**  Model the next generation will use, when the provider offers a choice. */
