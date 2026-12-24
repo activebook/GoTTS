@@ -30,8 +30,9 @@
   let {
     name,
     size = 16,
+    strokeWidth = 1.7,
     class: className = '',
-  }: { name: IconName; size?: number; class?: string } = $props();
+  }: { name: IconName; size?: number; strokeWidth?: number; class?: string } = $props();
 
   const STROKE: Partial<Record<IconName, string>> = {
     search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2 21 21',
@@ -81,7 +82,7 @@
     <path
       d={STROKE[name]}
       stroke="currentColor"
-      stroke-width="1.7"
+      stroke-width={strokeWidth}
       stroke-linecap="round"
       stroke-linejoin="round"
     />

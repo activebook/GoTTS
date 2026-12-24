@@ -102,7 +102,7 @@ Use `GOTTS_DATA_DIR=/tmp/gotts-qa` for a clean profile.
 
 **First launch (macOS, Intel)**
 - [ ] Window 1100×720, overlay title bar, drag region works.
-- [ ] **Real window only (the browser mock draws no traffic lights):** traffic lights (x 18–84) must not touch app chrome — library rail brand glyph starts at x = 96 (12 px gap), Settings `‹ Back` chevron at x = 96; nothing else in the top 56 px left of x = 96. Screenshot the window (`screencapture -l <windowId>`) and measure pixels, do not eyeball.
+- [ ] **Real window only (the browser mock draws no traffic lights):** traffic lights (x 18–84) must not touch app chrome — library rail brand glyph starts at x = 96 (12 px gap), Settings back chevron at x ≥ 96 (icon only, no text); the `Settings` title is visually centred over the window; nothing else in the top 56 px left of x = 96. Screenshot the window (`screencapture -l <windowId>`) and measure pixels, do not eyeball.
 - [ ] Empty library shows empty state; default voice pill = `Aria — Edge TTS · FREE · no key` (voices fetched or cached).
 - [ ] Cold start (log line) ≤ 1.5 s; idle RSS ≤ 120 MB.
 

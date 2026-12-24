@@ -32,7 +32,7 @@ Mockups:
 
 - Single window, resizable.
   - Default size: **1100 × 720**; min size **960 × 640**. Restore last size/position via `tauri-plugin-window-state` (single owner, ADR-029).
-- macOS: **overlay titlebar** (traffic lights over the app chrome), `hiddenTitle: true`, `trafficLightPosition {x: 18, y: 26}`. On macOS 26 the three buttons are ~66 px wide, so they occupy **x 18–84** of the top 56 px row. Rule: **no app chrome starts left of x = 96** in that row. The library rail's header uses `pl-[96px]` before the GoTTS logo/wordmark; the Settings header uses `pl-[88px]` on its Back button (button `px-2` → chevron at x = 96, aligned with the rail glyph). Everything else in that row is `data-tauri-drag-region`. The browser mock (`pnpm dev`) draws no traffic lights, so this can only be verified on the real app window.
+- macOS: **overlay titlebar** (traffic lights over the app chrome), `hiddenTitle: true`, `trafficLightPosition {x: 18, y: 26}`. On macOS 26 the three buttons are ~66 px wide, so they occupy **x 18–84** of the top 56 px row. Rule: **no app chrome starts left of x = 96** in that row. The library rail's header uses `pl-[96px]` before the GoTTS logo/wordmark; the Settings header uses `pl-[88px]` + a 32 px icon button (chevron ink at x ≈ 101, aligned with the rail glyph). Everything else in that row is `data-tauri-drag-region`. The browser mock (`pnpm dev`) draws no traffic lights, so this can only be verified on the real app window.
 - Windows: standard decorations (no custom titlebar in v2).
 - Background: `--bg`. No native macOS vibrancy in v2.
 - Zoom: default 100%, `⌘+ / ⌘− / ⌘0` enabled (webview zoom).
@@ -125,7 +125,7 @@ Mockups:
 
 ### 3.3 Right pane — alternate view: Settings
 
-Full-window view (replaces the library rail and the composer). Header (56 px, `pl-[88px]` so the Back button's chevron lands at x = 96, clear of the traffic lights): `‹ Back` + `Settings`; `Esc` returns to composer.
+Full-window view (replaces the library rail and the composer). Header (56 px, `pl-[88px]`): **icon-only back button** on the left — 32 × 32 hit area, 20 px chevron at `strokeWidth 2.4` (no "Back" word; `aria-label`/`title` keep the accessible name), chevron ink at x ≈ 101, clear of the traffic lights — and **`Settings` centred over the whole window** (`text-16 font-semibold tracking-tight`, absolutely centred, `pointer-events-none` so it never blocks `data-tauri-drag-region`); `Esc` returns to composer.
 
 Tabs (vertical mini-nav on the left, 172 px): `General`, `Providers`, `Shortcuts`, `About`.
 - **General**: Theme (`System / Light / Dark` segmented), Auto-play after generate (switch), Clean Markdown before speaking (switch, default on), Proxy (`System / Off / Manual` + URL field when Manual), Default style text (input, used when no preset), `Import v1 data…` button (re-runs migration attempt; shows result), `Reveal data folder`. Switch (`Toggle.svelte`): 44 × 26 track, 20 px white knob, 3 px inset on every side (knob `left-[3px] top-[3px]`, on = `translate-x-[18px]`), on-track `--accent`, off-track `--line-strong`.
