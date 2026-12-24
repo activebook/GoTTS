@@ -253,7 +253,7 @@
   <!-- 3 px progress bar while a job runs (track always visible so the fill reads as progress) -->
   <div
     class="relative h-[3px] w-full shrink-0 overflow-hidden transition-colors duration-150 {app.busy
-      ? 'bg-surface-3'
+      ? 'bg-line-strong/50'
       : 'bg-transparent'}"
     aria-hidden="true"
   >
@@ -317,7 +317,7 @@
         ? 'border-line-strong'
         : dropActive
           ? 'border-accent'
-          : 'border-line focus-within:border-accent/60'}"
+          : 'border-line focus-within:border-accent/35'}"
       role="group"
       aria-busy={app.busy}
       ondragover={onDragOver}

@@ -7,16 +7,20 @@
 </script>
 
 <div class="flex h-full min-h-0">
-  <LibraryRail />
+  <!-- The rail is the library: search, filters and clips. Settings has its own nav,
+       so keeping the rail there mixed two contexts and stole 260 px from the forms. -->
+  {#if app.view === 'main'}
+    <LibraryRail />
+  {/if}
   <main class="flex min-w-0 flex-1 flex-col">
     {#if app.view === 'main'}
       <Composer />
     {:else}
       <SettingsView />
     {/if}
-    <!-- Settings has no player of its own: only keep the bar there when a clip is loaded,
-         otherwise it is an 80 px "Nothing playing" strip under every settings page. -->
-    {#if app.view === 'main' || app.selected}
+    <!-- The bar only earns its 84 px when there is a clip to control. An idle
+         "Nothing playing" strip under every view read as dead weight. -->
+    {#if app.selected}
       <PlayerBar />
     {/if}
   </main>

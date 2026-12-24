@@ -209,11 +209,20 @@
     return () => window.removeEventListener('pointerdown', onPointer, true);
   });
 
+  /**
+   * Row subtitle. Tag entries that are model ids (`inworld/inworld-tts-2:free`) repeat on
+   * every row of the same section, so they stay in the row `title` instead of the visible
+   * two-line label — 24 rows of the same slug was pure noise.
+   */
+  function isModelTag(tag: string): boolean {
+    return tag.includes('/') || tag.includes(':free');
+  }
+
   function voiceSub(card: ProviderStatus, voice: Voice): string {
     const parts: string[] = [];
     if (voice.lang) parts.push(voice.lang);
     if (voice.gender) parts.push(voice.gender);
-    parts.push(...voice.tags.slice(0, 2));
+    parts.push(...voice.tags.filter((tag) => !isModelTag(tag)).slice(0, 2));
     let text = parts.join(' · ');
     if (card.needsKey && card.hasKey === false) text += ` · ${en.voicePicker.keyRequired}`;
     return text;
@@ -491,6 +500,7 @@
               role="option"
               tabindex="-1"
               aria-selected={index === cursor}
+              data-cursor={index === cursor}
               class="group relative mx-1 flex cursor-default items-center gap-2.5 rounded-8 py-1.5 pl-2 pr-1.5 transition-colors duration-100 {row.selected
                 ? 'bg-accent-soft'
                 : index === cursor
@@ -521,7 +531,10 @@
                 >
                   {row.voice.name}
                 </div>
-                <div class="mt-0.5 truncate text-11 leading-tight text-text-dim">
+                <div
+                  class="mt-0.5 truncate text-11 leading-tight text-text-dim"
+                  title={voiceSub(row.card, row.voice)}
+                >
                   {voiceSub(row.card, row.voice)}
                   {#if previewErrorKey === row.key}
                     <span class="text-warn"> · {en.voicePicker.unavailable}</span>
@@ -533,9 +546,15 @@
                   <Icon name="check" size={15} />
                 </span>
               {:else}
+                <!-- Reveal on hover / keyboard cursor only: an always-on 12 px triangle at the
+                     end of every row read as a "drill in" chevron instead of a preview. -->
                 <button
                   type="button"
-                  class="grid h-7 w-7 shrink-0 place-items-center rounded-full text-text-faint transition-colors duration-100 hover:bg-surface-2 hover:text-text"
+                  class="grid h-7 w-7 shrink-0 place-items-center rounded-full text-text-faint transition-colors duration-100 group-hover:opacity-100 focus-visible:opacity-100 group-data-[cursor=true]:opacity-100 hover:bg-surface-2 hover:text-text {previewState(
+                    row.key,
+                  ) === 'play'
+                    ? 'opacity-0'
+                    : 'opacity-100'}"
                   aria-label={previewState(row.key) === 'stop'
                     ? en.voicePicker.previewStop
                     : en.voicePicker.preview(row.voice.name)}

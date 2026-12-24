@@ -17,7 +17,7 @@
 
 <section class="flex min-h-0 flex-1 flex-col" aria-label={en.settings.title}>
   <!-- Header (56 px) -->
-  <header class="flex h-14 shrink-0 items-center gap-2 pl-2 pr-4" data-tauri-drag-region>
+  <header class="flex h-14 shrink-0 items-center gap-2 border-b border-line pl-2 pr-4" data-tauri-drag-region>
     <button
       type="button"
       class="flex h-7 items-center gap-1 rounded-8 px-2 text-12 text-text-dim transition-colors duration-100 hover:bg-surface-2 hover:text-text"
@@ -54,15 +54,19 @@
     </div>
 
     <div class="min-h-0 min-w-0 flex-1 overflow-y-auto pr-2 pt-1" role="tabpanel">
-      {#if app.settingsTab === 'general'}
-        <GeneralPanel />
-      {:else if app.settingsTab === 'providers'}
-        <ProvidersPanel />
-      {:else if app.settingsTab === 'shortcuts'}
-        <ShortcutsPanel />
-      {:else}
-        <AboutPanel />
-      {/if}
+      <!-- 760 px keeps a label and its control on one comfortable scan line; full-bleed
+           rows put them ~600 px apart on a 1280 window. -->
+      <div class="max-w-[760px]">
+        {#if app.settingsTab === 'general'}
+          <GeneralPanel />
+        {:else if app.settingsTab === 'providers'}
+          <ProvidersPanel />
+        {:else if app.settingsTab === 'shortcuts'}
+          <ShortcutsPanel />
+        {:else}
+          <AboutPanel />
+        {/if}
+      </div>
     </div>
   </div>
 </section>
