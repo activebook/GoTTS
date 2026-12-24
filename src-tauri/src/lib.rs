@@ -28,6 +28,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .dangerously_cast_bigints_to_number()
         .commands(collect_commands![
             commands::app::app_info,
+            commands::app::open_url,
             commands::settings::get_settings,
             commands::settings::update_settings,
             commands::providers::list_providers,

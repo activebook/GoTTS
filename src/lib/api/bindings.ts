@@ -10,6 +10,12 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	appInfo: (options?: InvokeOptions) => typedError<AppInfo, AppError_Serialize>(__TAURI_INVOKE("app_info", undefined, options)),
+	/**
+	 * Open an `https://` link in the user's browser (Providers "Get a key ↗", About links).
+	 * Only `https` is accepted — the webview can never ask the OS to open a local path or a
+	 * custom scheme through this command.
+	 */
+	openUrl: (url: string, options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("open_url", { url }, options)),
 	getSettings: (options?: InvokeOptions) => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("get_settings", undefined, options)),
 	/** Merge a patch, validate it and persist atomically. Returns the new settings. */
 	updateSettings: (patch: SettingsPatch_Deserialize, options?: InvokeOptions) => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("update_settings", { patch }, options)),

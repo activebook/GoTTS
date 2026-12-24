@@ -41,3 +41,14 @@ pub async fn app_info(state: State<'_, AppState>) -> Result<AppInfo, AppError> {
         db_schema,
     })
 }
+
+/// Open an `https://` link in the user's browser (Providers "Get a key ↗", About links).
+/// Only `https` is accepted — the webview can never ask the OS to open a local path or a
+/// custom scheme through this command.
+#[tauri::command]
+pub async fn open_url(url: String) -> Result<(), AppError> {
+    if !url.starts_with("https://") || url.chars().any(char::is_whitespace) {
+        return Err(AppError::unsupported("Only https links can be opened."));
+    }
+    tauri_plugin_opener::open_url(&url, None::<&str>).map_err(AppError::local)
+}
