@@ -204,12 +204,12 @@
       />
     </div>
 
+    <!-- 420 px fits the whole default list (3 headers × 27 + 11 rows × 30 = 411) so the
+         resting state has no half-visible row; shorter windows still scroll. -->
     <div
       id="palette-listbox"
       role="listbox"
       aria-label={en.palette.label}
-      <!-- 420 px fits the whole default list (3 headers × 27 + 11 rows × 30 = 411) so the
-           resting state has no half-visible row; shorter windows still scroll. -->
       class="max-h-[min(420px,calc(100vh-220px))] min-h-0 overflow-y-auto py-1"
     >
       {#each results as command, index (command.id)}
