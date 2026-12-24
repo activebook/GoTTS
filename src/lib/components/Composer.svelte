@@ -314,7 +314,7 @@
 
     <div
       class="relative flex min-h-[120px] flex-1 flex-col rounded-12 border bg-surface transition-colors duration-100 {app.busy
-        ? 'border-accent/40'
+        ? 'border-line-strong'
         : dropActive
           ? 'border-accent'
           : 'border-line focus-within:border-accent/60'}"
