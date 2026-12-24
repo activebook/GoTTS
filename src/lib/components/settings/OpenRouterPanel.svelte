@@ -90,7 +90,11 @@
         class="mt-2 flex items-start justify-between gap-2 rounded-8 bg-surface-3 px-2.5 py-1.5 text-11 leading-relaxed text-warn"
         role="status"
       >
-        <span>{en.openrouter.staleNote}</span>
+        <span class="min-w-0" title={result.error ?? undefined}>
+          {en.openrouter.staleNote}{#if result.error}<span class="text-text-dim">
+              — {result.error}
+            </span>{/if}
+        </span>
         <button
           type="button"
           class="shrink-0 underline underline-offset-2 transition-colors duration-100 hover:text-text disabled:opacity-50"

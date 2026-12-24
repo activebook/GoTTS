@@ -21,14 +21,19 @@
   const testBusy = $derived(app.testing !== null || app.busy);
 
   const dotClass = $derived.by((): string => {
-    if (!card.needsKey) return 'bg-success';
+    if (!card.needsKey) return compatConfigured ? 'bg-success' : 'bg-text-faint';
     if (!card.hasKey) return 'bg-text-faint';
     const lastOk = test ? test.ok : card.testedOk;
     if (lastOk === false) return 'bg-danger';
     return 'bg-success';
   });
   const dotTitle = $derived.by((): string => {
-    if (!card.needsKey || card.hasKey) {
+    if (!card.needsKey) {
+      return compatConfigured
+        ? en.settings.providers.statusReady
+        : en.settings.providers.statusNeedsUrl;
+    }
+    if (card.hasKey) {
       const lastOk = test ? test.ok : card.testedOk;
       return lastOk === false
         ? en.settings.providers.statusFailed
@@ -47,6 +52,19 @@
   const showsKey = $derived(card.needsKey || card.acceptsKey);
   // OpenRouter cannot synthesize before a free model is pinned.
   const needsPin = $derived(card.id === 'openrouter' && !card.selectedModel);
+  // `openai_compat` has no key requirement, so "no key" must not read as ready: it is
+  // only usable once a base URL is configured (`docs/03` §8).
+  const compatConfigured = $derived(
+    card.id !== 'openai_compat' ||
+      (app.settings?.providers.openaiCompat.baseUrl ?? '').trim() !== '',
+  );
+  const blockedReason = $derived(
+    needsPin
+      ? en.openrouter.pickModelFirst
+      : !compatConfigured
+        ? en.settings.providers.needsBaseUrl
+        : undefined,
+  );
 
   async function openKeyForm(): Promise<void> {
     keyOpen = true;
@@ -153,8 +171,8 @@
         <button
           type="button"
           class="flex h-7 min-w-[58px] items-center justify-center gap-1.5 rounded-8 border border-line bg-surface-2 px-2.5 text-12 text-text transition-colors duration-100 hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-50"
-          disabled={testBusy || needsPin}
-          title={needsPin ? en.openrouter.pickModelFirst : undefined}
+          disabled={testBusy || needsPin || !compatConfigured}
+          title={blockedReason}
           onclick={() => void app.testProvider(card.id)}
         >
           {#if testing}
