@@ -16,8 +16,11 @@
 </script>
 
 <section class="flex min-h-0 flex-1 flex-col" aria-label={en.settings.title}>
-  <!-- Header (56 px) -->
-  <header class="flex h-14 shrink-0 items-center gap-2 border-b border-line pl-3 pr-4" data-tauri-drag-region>
+  <!-- Header (56 px). 88 px left inset + the button's own 8 px padding puts the chevron at
+       x = 96 — clear of the macOS traffic lights (x 18–84 under the overlay title bar) and
+       aligned with the library rail's logo glyph. A plain `pl-3` put `Back` under the
+       traffic lights: the browser mock never draws them, only the real window does. -->
+  <header class="flex h-14 shrink-0 items-center gap-2 border-b border-line pl-[88px] pr-4" data-tauri-drag-region>
     <button
       type="button"
       class="flex h-7 items-center gap-1 rounded-8 px-2 text-12 text-text-dim transition-colors duration-100 hover:bg-surface-2 hover:text-text"

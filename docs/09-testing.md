@@ -101,7 +101,8 @@ Rules: a probe run that differs from the docs → update `03-providers.md` + fix
 Use `GOTTS_DATA_DIR=/tmp/gotts-qa` for a clean profile.
 
 **First launch (macOS, Intel)**
-- [ ] Window 1100×720, overlay title bar, traffic lights aligned, drag region works.
+- [ ] Window 1100×720, overlay title bar, drag region works.
+- [ ] **Real window only (the browser mock draws no traffic lights):** traffic lights (x 18–84) must not touch app chrome — library rail brand glyph starts at x = 96 (12 px gap), Settings `‹ Back` chevron at x = 96; nothing else in the top 56 px left of x = 96. Screenshot the window (`screencapture -l <windowId>`) and measure pixels, do not eyeball.
 - [ ] Empty library shows empty state; default voice pill = `Aria — Edge TTS · FREE · no key` (voices fetched or cached).
 - [ ] Cold start (log line) ≤ 1.5 s; idle RSS ≤ 120 MB.
 
@@ -148,6 +149,7 @@ Use `GOTTS_DATA_DIR=/tmp/gotts-qa` for a clean profile.
 **Settings / Providers**
 - [ ] Theme system/light/dark switch live; window geometry restored after restart (window-state).
 - [ ] General: autoPlay, cleanMarkdown persist.
+- [ ] Switch geometry (on & off, dark & light): 44 × 26 track, 20 px knob, ≥ 3 px rim on all four sides (no ball-on-the-edge look at 1×).
 - [ ] About shows 2.0.0 and repo link opens in browser.
 - [ ] Cmd palette `⌘K` lists commands; `⌘⇧K` lists clips; Escape closes.
 

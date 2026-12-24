@@ -32,7 +32,7 @@ Mockups:
 
 - Single window, resizable.
   - Default size: **1100 × 720**; min size **960 × 640**. Restore last size/position via `tauri-plugin-window-state` (single owner, ADR-029).
-- macOS: **overlay titlebar** (traffic lights over the app chrome), `hiddenTitle: true`. The left rail's top row holds the traffic lights (≈ 72 px left inset) + the GoTTS logo/wordmark.
+- macOS: **overlay titlebar** (traffic lights over the app chrome), `hiddenTitle: true`, `trafficLightPosition {x: 18, y: 26}`. On macOS 26 the three buttons are ~66 px wide, so they occupy **x 18–84** of the top 56 px row. Rule: **no app chrome starts left of x = 96** in that row. The library rail's header uses `pl-[96px]` before the GoTTS logo/wordmark; the Settings header uses `pl-[88px]` on its Back button (button `px-2` → chevron at x = 96, aligned with the rail glyph). Everything else in that row is `data-tauri-drag-region`. The browser mock (`pnpm dev`) draws no traffic lights, so this can only be verified on the real app window.
 - Windows: standard decorations (no custom titlebar in v2).
 - Background: `--bg`. No native macOS vibrancy in v2.
 - Zoom: default 100%, `⌘+ / ⌘− / ⌘0` enabled (webview zoom).
@@ -66,7 +66,7 @@ Mockups:
 
 ### 3.1 Left rail — Library (fixed 260 px, full height)
 
-- **Header** (56 px): logo (red waveform glyph, 18 px) + wordmark `GoTTS` (16 px semibold). macOS traffic lights sit left of this row.
+- **Header** (56 px, `pl-[96px]`): logo (red waveform glyph, 18 px) + wordmark `GoTTS` (16 px semibold). macOS traffic lights sit left of this row (x 18–84); 96 px leaves a 12 px gap before the glyph.
 - **Search field**: 32 px tall, rounded 8 px, `⌕ Search clips`, right-aligned `⌘F` hint. Debounced 150 ms. Searches `title` + `text` via FTS5 (`clips_fts`); empty query = browse.
 - **Filter chips row**: horizontally scrollable; chips `All`, `Edge`, `Gemini`, `OpenRouter`, then `+1` overflow for BYOK providers that have clips. Single-select; `All` default. Persisted per session only.
 - **Clip list**: virtualized or simple windowed list (50/page, "load more" on scroll near bottom).
@@ -125,10 +125,10 @@ Mockups:
 
 ### 3.3 Right pane — alternate view: Settings
 
-Full-pane view that replaces the composer (left library rail stays visible except in Providers where the rail stays too — simplest: rail always visible; Settings takes the right pane). Header: `Back` chevron + view title; `Esc` returns to composer.
+Full-window view (replaces the library rail and the composer). Header (56 px, `pl-[88px]` so the Back button's chevron lands at x = 96, clear of the traffic lights): `‹ Back` + `Settings`; `Esc` returns to composer.
 
-Tabs (vertical mini-nav on the left of the right pane, 150 px): `General`, `Providers`, `Shortcuts`, `About`.
-- **General**: Theme (`System / Light / Dark` segmented), Auto-play after generate (switch), Clean Markdown before speaking (switch, default on), Proxy (`System / Off / Manual` + URL field when Manual), Default style text (input, used when no preset), `Import v1 data…` button (re-runs migration attempt; shows result), `Reveal data folder`.
+Tabs (vertical mini-nav on the left, 172 px): `General`, `Providers`, `Shortcuts`, `About`.
+- **General**: Theme (`System / Light / Dark` segmented), Auto-play after generate (switch), Clean Markdown before speaking (switch, default on), Proxy (`System / Off / Manual` + URL field when Manual), Default style text (input, used when no preset), `Import v1 data…` button (re-runs migration attempt; shows result), `Reveal data folder`. Switch (`Toggle.svelte`): 44 × 26 track, 20 px white knob, 3 px inset on every side (knob `left-[3px] top-[3px]`, on = `translate-x-[18px]`), on-track `--accent`, off-track `--line-strong`.
 - **Providers**: see §5.
 - **Shortcuts**: read-only table of the keyboard map (§7).
 - **About**: version, links (GitHub repo, docs, license Apache-2.0), `Check for updates` (only if updater enabled later), `Clear all clips` (danger, double-confirm typing count? simple confirm dialog via native `ask`).

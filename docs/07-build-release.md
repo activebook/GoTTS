@@ -206,7 +206,7 @@ devDependencies: svelte 5.63.0, @sveltejs/vite-plugin-svelte 7.4.0, vite 8.4.5,
   }
 }
 ```
-- `trafficLightPosition` + `data-tauri-drag-region` on the top bar (hidden title bar). On Windows/Linux, overlay is ignored → normal title bar.
+- `trafficLightPosition` + `data-tauri-drag-region` on the top bar (hidden title bar). On Windows/Linux, overlay is ignored → normal title bar. Anything drawn in the top 56 px must start at x ≥ 96 (`docs/01-product-ux.md` §2) — the traffic lights sit at x 18–84 and the Vite browser mock never shows them.
 - CSP must include `asset:` + `http://asset.localhost` for `convertFileSrc` in `<audio src>`; the Rust-side commands build the `assetUrl` strings.
 - `devUrl` port 1420 with `strictPort: true` in `vite.config.ts` (Tauri convention).
 - The real file is the source of truth; `src-tauri/tauri.conf.json` in the repo has no `windows`/`wix` keys yet (Windows packaging is a later phase).
