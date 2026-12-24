@@ -20,12 +20,19 @@ import type {
   ClipPageDto_Serialize,
   ClipQuery_Deserialize,
   JobStarted,
+  LibraryStats,
+  ModelOption,
+  PresetInput_Deserialize,
+  Preset_Serialize,
+  ProviderCount,
+  ProxySettings_Serialize,
   ProviderStatus_Serialize,
   Settings_Serialize,
   SettingsPatch_Deserialize,
   SynthArgs_Deserialize,
   TestResult_Serialize,
   VoiceList_Serialize,
+  VoicePreview,
 } from './bindings';
 
 /** `get_settings` result. */
@@ -46,7 +53,23 @@ export type ClipPage = ClipPageDto_Serialize;
 export type ClipQuery = ClipQuery_Deserialize;
 /** `synthesize` argument. */
 export type SynthArgs = SynthArgs_Deserialize;
-export type { AppInfo, Caps, ChunkCount, JobStarted };
+/** One saved preset (style/speed, optionally provider + voice). */
+export type Preset = Preset_Serialize;
+/** `save_preset` argument; `id: null` creates. */
+export type PresetInput = PresetInput_Deserialize;
+/** `system` | `manual` | `off`. */
+export type ProxyMode = ProxySettings_Serialize['mode'];
+/** Preview audio returned by `preview_voice` — base64 in memory, never a file. */
+export type {
+  AppInfo,
+  Caps,
+  ChunkCount,
+  JobStarted,
+  LibraryStats,
+  ModelOption,
+  ProviderCount,
+  VoicePreview,
+};
 
 type IpcResult<T> = { status: 'ok'; data: T } | { status: 'error'; error: AppErrorPayload };
 
@@ -111,9 +134,18 @@ export const api = {
     unwrap(commands.clearProviderKey(provider)),
   /** Speak a short sentence once and throw the audio away. */
   testProvider: (provider: string): Promise<TestResult> => unwrap(commands.testProvider(provider)),
+  /** Pick the model a provider synthesizes with (Providers card's select). */
+  setProviderModel: (provider: string, model: string): Promise<ProviderStatus> =>
+    unwrap(commands.setProviderModel(provider, model)),
   /** Voice catalog; `refresh` bypasses a fresh cache. */
   listVoices: (provider: string, refresh = false): Promise<VoiceList> =>
     unwrap(commands.listVoices(provider, refresh)),
+
+  // ── presets ───────────────────────────────────────────────────────────────
+  listPresets: (): Promise<Preset[]> => unwrap(commands.listPresets()),
+  /** Create (`id: null`) or update (`id` set) a preset. */
+  savePreset: (preset: PresetInput): Promise<Preset> => unwrap(commands.savePreset(preset)),
+  deletePreset: (id: string): Promise<null> => unwrap(commands.deletePreset(id)),
 
   // ── generation ────────────────────────────────────────────────────────────
   /** Start a job. Progress and the outcome arrive as `job://*` events. */
@@ -123,6 +155,8 @@ export const api = {
   /** How a text would be chunked for a provider — the composer's live counter. */
   countChunks: (text: string, provider: string): Promise<ChunkCount> =>
     unwrap(commands.countChunks(text, provider)),
+  /** Speak one sentence in a voice without saving anything (voice picker preview). */
+  previewVoice: (args: SynthArgs): Promise<VoicePreview> => unwrap(commands.previewVoice(args)),
 
   // ── library ───────────────────────────────────────────────────────────────
   listClips: (query: ClipQuery = {}): Promise<ClipPage> => unwrap(commands.listClips(query)),
@@ -137,4 +171,16 @@ export const api = {
   revealClipsDir: (): Promise<null> => unwrap(commands.revealClipsDir()),
   /** Copy text (a clip's transcript) to the system clipboard. */
   copyText: (text: string): Promise<null> => unwrap(commands.copyText(text)),
+  /** Copy a clip's absolute audio path to the clipboard (the webview never sees it). */
+  copyClipPath: (id: string): Promise<null> => unwrap(commands.copyClipPath(id)),
+  /** Library-wide totals for the rail footer and filter chips. */
+  libraryStats: (): Promise<LibraryStats> => unwrap(commands.libraryStats()),
+  /** Delete every clip and its audio file. Resolves with how many rows were removed. */
+  clearClips: (): Promise<number> => unwrap(commands.clearClips()),
+  /** Reveal the data folder (not just clips/) in the system file manager. */
+  revealDataDir: (): Promise<null> => unwrap(commands.revealDataDir()),
+
+  // ── misc ──────────────────────────────────────────────────────────────────
+  /** Open an `https://` link in the default browser. */
+  openUrl: (url: string): Promise<null> => unwrap(commands.openUrl(url)),
 };
