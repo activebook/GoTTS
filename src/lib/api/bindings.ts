@@ -20,8 +20,15 @@ export const commands = {
 	clearProviderKey: (provider: string, options?: InvokeOptions) => typedError<ProviderStatus_Serialize, AppError_Serialize>(__TAURI_INVOKE("clear_provider_key", { provider }, options)),
 	/** Speak a short sentence once and throw the audio away. */
 	testProvider: (provider: string, options?: InvokeOptions) => typedError<TestResult_Serialize, AppError_Serialize>(__TAURI_INVOKE("test_provider", { provider }, options)),
+	/** Pick the model a provider synthesizes with (the Providers card's model select). */
+	setProviderModel: (provider: string, model: string, options?: InvokeOptions) => typedError<ProviderStatus_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_provider_model", { provider, model }, options)),
 	/** `refresh: true` bypasses a fresh cache (the picker's "Reload" action). */
 	listVoices: (provider: string, refresh: boolean | null, options?: InvokeOptions) => typedError<VoiceList_Serialize, AppError_Serialize>(__TAURI_INVOKE("list_voices", { provider, refresh }, options)),
+	listPresets: (options?: InvokeOptions) => typedError<Preset_Serialize[], AppError_Serialize>(__TAURI_INVOKE("list_presets", undefined, options)),
+	/** Create (`preset.id == null`) or update (`preset.id` set); resolves with the stored row. */
+	savePreset: (preset: PresetInput_Deserialize, options?: InvokeOptions) => typedError<Preset_Serialize, AppError_Serialize>(__TAURI_INVOKE("save_preset", { preset }, options)),
+	/** Idempotent: deleting a preset that is already gone succeeds. */
+	deletePreset: (id: string, options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("delete_preset", { id }, options)),
 	/**
 	 * Start a job. Returns as soon as the job owns the single slot; a second call while one
 	 * is running fails with `E_BUSY`.
@@ -34,12 +41,21 @@ export const commands = {
 	 * never disagree with what will actually be sent.
 	 */
 	countChunks: (text: string, provider: string, options?: InvokeOptions) => typedError<ChunkCount, AppError_Serialize>(__TAURI_INVOKE("count_chunks", { text, provider }, options)),
+	/**
+	 * One short sentence for the voice picker (`docs/05` §14). In memory only — nothing is
+	 * saved and the job slot is not touched. `format` is `"mp3"` or `"wav"`.
+	 */
+	previewVoice: (args: SynthArgs_Deserialize, options?: InvokeOptions) => typedError<VoicePreview, AppError_Serialize>(__TAURI_INVOKE("preview_voice", { args }, options)),
 	listClips: (query: ClipQuery_Deserialize, options?: InvokeOptions) => typedError<ClipPageDto_Serialize, AppError_Serialize>(__TAURI_INVOKE("list_clips", { query }, options)),
 	getClip: (id: string, options?: InvokeOptions) => typedError<ClipDto_Serialize, AppError_Serialize>(__TAURI_INVOKE("get_clip", { id }, options)),
 	/** Removes the row **and** the audio file. */
 	deleteClip: (id: string, options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("delete_clip", { id }, options)),
 	/** Title only — the filename on disk never changes (`docs/04` §2). */
 	renameClip: (id: string, title: string, options?: InvokeOptions) => typedError<ClipDto_Serialize, AppError_Serialize>(__TAURI_INVOKE("rename_clip", { id, title }, options)),
+	/** Delete every clip — rows and files. The webview confirms first (`docs/01` §3.3). */
+	clearClips: (options?: InvokeOptions) => typedError<number, AppError_Serialize>(__TAURI_INVOKE("clear_clips", undefined, options)),
+	/** Totals for the rail footer and the filter chips. */
+	libraryStats: (options?: InvokeOptions) => typedError<LibraryStats, AppError_Serialize>(__TAURI_INVOKE("library_stats", undefined, options)),
 	/**
 	 * Select the clip's file in the system file manager.
 	 * 
@@ -49,6 +65,18 @@ export const commands = {
 	revealClip: (id: string, options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("reveal_clip", { id }, options)),
 	/** Open the clips folder in the system file manager. */
 	revealClipsDir: (options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("reveal_clips_dir", undefined, options)),
+	/**
+	 * Open the data root (settings, database, clips) in the system file manager. Also the
+	 * `reveal_data` action on `E_IO` errors.
+	 */
+	revealDataDir: (options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("reveal_data_dir", undefined, options)),
+	/**
+	 * Copy the clip's absolute audio path to the clipboard (Player `…` menu).
+	 * 
+	 * The path never reaches the webview: the shell reads it from the database and copies
+	 * it in Rust.
+	 */
+	copyClipPath: (id: string, options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("copy_clip_path", { id }, options)),
 	/** Copy arbitrary text (a clip's transcript) to the system clipboard. */
 	copyText: (text: string, options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("copy_text", { text }, options)),
 };
@@ -352,6 +380,15 @@ export type JobStarted = {
 	jobId: string,
 };
 
+/**  Library-wide numbers for the rail footer and the filter chips. */
+export type LibraryStats = {
+	total: number,
+	/**  Sum of `bytes` over every clip row. */
+	bytes: number,
+	/**  Clips per provider, biggest first. Only providers that have clips appear. */
+	byProvider: ProviderCount[],
+};
+
 export type MigrationSettings = MigrationSettings_Serialize | MigrationSettings_Deserialize;
 
 export type MigrationSettings_Deserialize = {
@@ -362,6 +399,13 @@ export type MigrationSettings_Deserialize = {
 export type MigrationSettings_Serialize = {
 	/**  Unix ms when the v1 import finished; `None` = not migrated yet. */
 	v1DoneAt: number | null,
+};
+
+/**  One model the user may pick for a provider (the Providers page's model select). */
+export type ModelOption = {
+	id: string,
+	name: string,
+	note: string,
 };
 
 export type OpenAiCompatSettings = OpenAiCompatSettings_Serialize | OpenAiCompatSettings_Deserialize;
@@ -400,6 +444,80 @@ export type OpenRouterSettings_Serialize = {
 	pinnedModelName: string | null,
 	/**  Unix ms when the pin was set. */
 	pinnedAt: number | null,
+};
+
+/**  One saved preset. */
+export type Preset = Preset_Serialize | Preset_Deserialize;
+
+/**  Create (`id: None`) or update (`id: Some`) payload for `save_preset`. */
+export type PresetInput = PresetInput_Serialize | PresetInput_Deserialize;
+
+/**  Create (`id: None`) or update (`id: Some`) payload for `save_preset`. */
+export type PresetInput_Deserialize = {
+	id?: string | null,
+	name?: string,
+	provider?: string | null,
+	model?: string | null,
+	voiceId?: string | null,
+	voiceName?: string | null,
+	style?: string | null,
+	speed?: number | null,
+	sortOrder?: number | null,
+};
+
+/**  Create (`id: None`) or update (`id: Some`) payload for `save_preset`. */
+export type PresetInput_Serialize = {
+	id: string | null,
+	name: string,
+	provider: string | null,
+	model: string | null,
+	voiceId: string | null,
+	voiceName: string | null,
+	style: string | null,
+	speed: number | null,
+	sortOrder: number | null,
+};
+
+/**  One saved preset. */
+export type Preset_Deserialize = {
+	id: string,
+	name: string,
+	/**  `None` = the preset does not switch provider/voice; it only carries style/speed. */
+	provider?: string | null,
+	model?: string | null,
+	voiceId?: string | null,
+	voiceName?: string | null,
+	style?: string | null,
+	speed?: number | null,
+	/**  Seeded on first run. Informational only — built-ins are editable and deletable. */
+	isBuiltin: boolean,
+	sortOrder: number,
+	createdAt: number,
+	updatedAt: number,
+};
+
+/**  One saved preset. */
+export type Preset_Serialize = {
+	id: string,
+	name: string,
+	/**  `None` = the preset does not switch provider/voice; it only carries style/speed. */
+	provider: string | null,
+	model: string | null,
+	voiceId: string | null,
+	voiceName: string | null,
+	style: string | null,
+	speed: number | null,
+	/**  Seeded on first run. Informational only — built-ins are editable and deletable. */
+	isBuiltin: boolean,
+	sortOrder: number,
+	createdAt: number,
+	updatedAt: number,
+};
+
+/**  One row of [`LibraryStats::by_provider`]. */
+export type ProviderCount = {
+	provider: string,
+	count: number,
 };
 
 /**  Per-provider non-secret configuration. Keys live in the keychain. */
@@ -456,6 +574,8 @@ export type ProviderStatus_Deserialize = {
 	 *  no view has to hardcode a provider's default.
 	 */
 	defaultVoice: string,
+	/**  Models the user may pick (the Providers card's model select). Empty = no choice. */
+	models: ModelOption[],
 };
 
 /**
@@ -484,6 +604,8 @@ export type ProviderStatus_Serialize = {
 	 *  no view has to hardcode a provider's default.
 	 */
 	defaultVoice: string,
+	/**  Models the user may pick (the Providers card's model select). Empty = no choice. */
+	models: ModelOption[],
 };
 
 export type ProxyMode = "system" | "manual" | "off";
@@ -660,6 +782,16 @@ export type VoiceList_Serialize = {
 	fetchedAt: number | null,
 	/**  Why the refresh failed, when `stale`. */
 	error: string | null,
+};
+
+/**
+ *  `preview_voice` result: a few seconds of audio, base64-encoded. Nothing is written
+ *  to disk and nothing enters the library (`docs/05` §14).
+ */
+export type VoicePreview = {
+	audioBase64: string,
+	/**  `"mp3"` | `"wav"` — what the bytes decode as. */
+	format: string,
 };
 
 /**  One selectable voice. */

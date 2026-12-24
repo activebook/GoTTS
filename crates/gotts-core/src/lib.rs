@@ -24,13 +24,15 @@ pub use engine::{Job, JobManager, JobPhase, JobProgress, JobSink, Pacer, SynthAr
 pub use error::{AppError, ErrorAction, ErrorCode, ProviderError};
 pub use paths::AppPaths;
 pub use providers::{
-    Caps, ChunkRequest, ChunkSink, ProviderConfig, ProviderContext, ProviderDescriptor,
-    ProviderRegistry, Secret, SynthEvent, Tier, TtsProvider, Voice,
+    Caps, ChunkRequest, ChunkSink, ModelOption, ProviderConfig, ProviderContext,
+    ProviderDescriptor, ProviderRegistry, Secret, SynthEvent, Tier, TtsProvider, Voice,
 };
 pub use secrets::{ACCOUNTS, SERVICE, SecretBackend, SecretError, SecretRead, SecretStore};
-pub use service::{AppService, ChunkCount, ProviderStatus, TestResult};
+pub use service::{AppService, ChunkCount, ProviderStatus, TestResult, VoicePreview};
 pub use settings::{Settings, SettingsPatch, SettingsStore};
-pub use store::{Clip, ClipPage, ClipQuery, Db, NewClip};
+pub use store::{
+    Clip, ClipPage, ClipQuery, Db, LibraryStats, NewClip, Preset, PresetInput, ProviderCount,
+};
 pub use text::{Chunk, build_filename, derive_title, normalize_for_tts, slugify, split_chunks};
 pub use voices::{VoiceList, VoicesCache};
 

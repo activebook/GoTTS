@@ -9,9 +9,11 @@
 //! a command never has to know which calls block (`docs/02` §7).
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
+use base64::Engine as _;
 use serde::Serialize;
 use specta::Type;
 
@@ -21,12 +23,12 @@ use crate::error::{AppError, ErrorCode, ProviderError};
 use crate::paths::AppPaths;
 use crate::providers::http;
 use crate::providers::{
-    Caps, ChunkRequest, ChunkSink, ProviderConfig, ProviderContext, ProviderRegistry, Secret,
-    SynthEvent, Tier, TtsProvider,
+    Caps, ChunkRequest, ChunkSink, ModelOption, ProviderConfig, ProviderContext, ProviderRegistry,
+    Secret, SynthEvent, Tier, TtsProvider,
 };
 use crate::secrets::SecretStore;
 use crate::settings::{Settings, SettingsPatch, SettingsStore};
-use crate::store::{Clip, ClipPage, ClipQuery, Db};
+use crate::store::{Clip, ClipPage, ClipQuery, Db, LibraryStats, Preset, PresetInput};
 use crate::text;
 use crate::voices::{VoiceList, VoicesCache};
 
@@ -36,6 +38,9 @@ const TEST_TEXT: &str = "GoTTS is ready.";
 const TEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// `.part` files older than this are leftovers from a crash (`docs/05` §15).
 const TMP_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+/// A voice preview is one short sentence — if it takes longer than this, give up
+/// (`docs/05` §14).
+const PREVIEW_TIMEOUT: Duration = Duration::from_secs(12);
 
 // ── DTOs ───────────────────────────────────────────────────────────────────────
 
@@ -63,6 +68,8 @@ pub struct ProviderStatus {
     /// A voice id that always exists — what the UI selects when switching provider, so
     /// no view has to hardcode a provider's default.
     pub default_voice: String,
+    /// Models the user may pick (the Providers card's model select). Empty = no choice.
+    pub models: Vec<ModelOption>,
 }
 
 /// Outcome of `test_provider`. The command itself only fails when the provider is
@@ -85,6 +92,16 @@ pub struct ChunkCount {
     pub chars: usize,
     /// Per-request character limit of the provider.
     pub limit: usize,
+}
+
+/// `preview_voice` result: a few seconds of audio, base64-encoded. Nothing is written
+/// to disk and nothing enters the library (`docs/05` §14).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VoicePreview {
+    pub audio_base64: String,
+    /// `"mp3"` | `"wav"` — what the bytes decode as.
+    pub format: String,
 }
 
 // ── service ────────────────────────────────────────────────────────────────────
@@ -253,6 +270,7 @@ impl AppService {
             selected_model: self.provider_config(provider).model,
             voices_cached: adapter.voices_are_bundled() || self.voices.cached(provider).is_some(),
             default_voice: adapter.default_voice().to_string(),
+            models: adapter.models(),
             has_key,
             id: descriptor.id,
             name: descriptor.name,
@@ -316,6 +334,40 @@ impl AppService {
             .await
             .map_err(AppError::local)??;
         self.tested.lock().unwrap().remove(provider);
+        self.status(provider).await
+    }
+
+    /// Pick the model a provider synthesizes with. Rejects ids the adapter does not list.
+    pub async fn set_provider_model(
+        &self,
+        provider: &str,
+        model: &str,
+    ) -> Result<ProviderStatus, AppError> {
+        let adapter = self.adapter(provider)?;
+        let models = adapter.models();
+        if models.is_empty() {
+            return Err(AppError::unsupported(format!(
+                "{} has no model to choose.",
+                adapter.descriptor().name
+            )));
+        }
+        if !models.iter().any(|option| option.id == model) {
+            return Err(AppError::unsupported(format!("Unknown model “{model}”.")));
+        }
+        let mut providers = self.settings.get().providers;
+        match provider {
+            "gemini" => providers.gemini.model = model.to_string(),
+            other => {
+                return Err(AppError::unsupported(format!(
+                    "No model setting exists for “{other}”."
+                )));
+            }
+        }
+        self.update_settings(SettingsPatch {
+            providers: Some(providers),
+            ..SettingsPatch::default()
+        })
+        .await?;
         self.status(provider).await
     }
 
@@ -405,6 +457,65 @@ impl AppService {
     }
 
     // ── voices ────────────────────────────────────────────────────────────────
+
+    /// Synthesize a short preview for the voice picker (`docs/05` §14): one chunk,
+    /// collected in memory, never persisted and never counted as a job.
+    pub async fn preview_voice(&self, args: SynthArgs) -> Result<VoicePreview, AppError> {
+        if args.text.trim().is_empty() {
+            return Err(AppError::empty_text());
+        }
+        let adapter = self.adapter(&args.provider)?;
+        let descriptor = adapter.descriptor();
+        let key = if descriptor.needs_key {
+            self.api_key(&args.provider).await
+        } else {
+            None
+        };
+        if descriptor.needs_key && key.is_none() {
+            return Err(AppError::missing_key(&descriptor.name));
+        }
+        let model = args
+            .model
+            .clone()
+            .or_else(|| self.provider_config(&args.provider).model);
+        let ctx = self.context(&args.provider, key, model);
+        let sink = PreviewSink::default();
+        let outcome = tokio::time::timeout(
+            PREVIEW_TIMEOUT,
+            adapter.synthesize(
+                &ctx,
+                ChunkRequest {
+                    text: args.text.trim(),
+                    voice_id: &args.voice_id,
+                    style: None,
+                    speed: None,
+                    pitch_hz: None,
+                },
+                &sink,
+            ),
+        )
+        .await;
+        match outcome {
+            Ok(Ok(encoding)) => {
+                let bytes = sink.take();
+                if bytes.is_empty() {
+                    return Err(AppError::empty_audio());
+                }
+                Ok(VoicePreview {
+                    audio_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+                    format: encoding.ext().to_string(),
+                })
+            }
+            Ok(Err(err)) => Err(AppError::from_provider_err(&descriptor.name, err)),
+            Err(_) => Err(AppError::from_provider_err(
+                &descriptor.name,
+                ProviderError::Network(format!(
+                    "preview timed out after {}s",
+                    PREVIEW_TIMEOUT.as_secs()
+                )),
+            )),
+        }
+    }
 
     pub async fn list_voices(&self, provider: &str, refresh: bool) -> Result<VoiceList, AppError> {
         let adapter = self.adapter(provider)?;
@@ -554,6 +665,52 @@ impl AppService {
             .map_err(AppError::local)?
     }
 
+    /// Totals for the rail footer and the filter chips.
+    pub async fn library_stats(&self) -> Result<LibraryStats, AppError> {
+        let db = Arc::clone(&self.db);
+        tokio::task::spawn_blocking(move || db.library_stats())
+            .await
+            .map_err(AppError::local)?
+    }
+
+    /// Delete every clip: rows first, then every file under `clips/` (best effort).
+    /// Returns how many rows were removed.
+    pub async fn clear_clips(&self) -> Result<i64, AppError> {
+        let db = Arc::clone(&self.db);
+        let dir = self.paths.clips.clone();
+        tokio::task::spawn_blocking(move || {
+            let removed = db.clear_clips()?;
+            remove_files_in(&dir);
+            Ok(removed)
+        })
+        .await
+        .map_err(AppError::local)?
+    }
+
+    // ── presets ───────────────────────────────────────────────────────────────
+
+    pub async fn list_presets(&self) -> Result<Vec<Preset>, AppError> {
+        let db = Arc::clone(&self.db);
+        tokio::task::spawn_blocking(move || db.list_presets())
+            .await
+            .map_err(AppError::local)?
+    }
+
+    pub async fn save_preset(&self, input: PresetInput) -> Result<Preset, AppError> {
+        let db = Arc::clone(&self.db);
+        tokio::task::spawn_blocking(move || db.save_preset(&input))
+            .await
+            .map_err(AppError::local)?
+    }
+
+    pub async fn delete_preset(&self, id: &str) -> Result<bool, AppError> {
+        let db = Arc::clone(&self.db);
+        let id = id.to_string();
+        tokio::task::spawn_blocking(move || db.delete_preset(&id))
+            .await
+            .map_err(AppError::local)?
+    }
+
     // ── maintenance ───────────────────────────────────────────────────────────
 
     /// Drop `.part` files left behind by a crash or a kill (`docs/05` §15).
@@ -636,6 +793,45 @@ impl MemorySink {
     }
 }
 
+/// Collects a voice preview in memory (`docs/05` §14).
+#[derive(Default)]
+struct PreviewSink {
+    bytes: Mutex<Vec<u8>>,
+}
+
+impl ChunkSink for PreviewSink {
+    fn emit(&self, event: SynthEvent) {
+        if let SynthEvent::Audio { bytes } = event {
+            self.bytes.lock().unwrap().extend_from_slice(&bytes);
+        }
+    }
+}
+
+impl PreviewSink {
+    fn take(&self) -> Vec<u8> {
+        std::mem::take(&mut *self.bytes.lock().unwrap())
+    }
+}
+
+/// Remove every file under `dir`, then the now-empty subdirectories. Best effort: a
+/// failure to unlink one file never aborts "clear all". Returns files removed.
+fn remove_files_in(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            removed += remove_files_in(&path);
+            let _ = std::fs::remove_dir(&path);
+        } else if std::fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -709,6 +905,25 @@ mod tests {
 
         fn default_voice(&self) -> &str {
             "default-voice"
+        }
+
+        fn models(&self) -> Vec<ModelOption> {
+            if self.needs_key {
+                vec![
+                    ModelOption {
+                        id: "fake-standard".into(),
+                        name: "Fake Standard".into(),
+                        note: "slower".into(),
+                    },
+                    ModelOption {
+                        id: "fake-lite".into(),
+                        name: "Fake Lite".into(),
+                        note: "faster".into(),
+                    },
+                ]
+            } else {
+                Vec::new()
+            }
         }
 
         async fn voices(&self, _ctx: &ProviderContext) -> Result<Vec<Voice>, ProviderError> {
@@ -1260,5 +1475,177 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ok.proxy.mode, ProxyMode::Manual);
+    }
+    #[tokio::test]
+    async fn presets_are_listed_saved_and_deleted_through_the_service() {
+        let fx = fixture(Behaviour::Speak);
+        let seeded = fx.service.list_presets().await.unwrap();
+        assert_eq!(seeded.len(), 3, "built-ins are seeded with the schema");
+
+        let saved = fx
+            .service
+            .save_preset(PresetInput {
+                name: "Evening read".into(),
+                style: Some("slow and warm".into()),
+                speed: Some(0.9),
+                ..PresetInput::default()
+            })
+            .await
+            .unwrap();
+        assert!(!saved.is_builtin);
+        assert_eq!(fx.service.list_presets().await.unwrap().len(), 4);
+
+        assert!(fx.service.delete_preset(&saved.id).await.unwrap());
+        assert!(!fx.service.delete_preset(&saved.id).await.unwrap());
+        assert_eq!(fx.service.list_presets().await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn choosing_a_model_validates_and_persists() {
+        let fx = fixture(Behaviour::Speak);
+        let card = fx
+            .service
+            .set_provider_model("gemini", "fake-lite")
+            .await
+            .unwrap();
+        assert_eq!(card.selected_model.as_deref(), Some("fake-lite"));
+        assert_eq!(
+            fx.service.settings().providers.gemini.model,
+            "fake-lite",
+            "the choice is written to settings.json"
+        );
+
+        let unknown = fx
+            .service
+            .set_provider_model("gemini", "nope")
+            .await
+            .unwrap_err();
+        assert_eq!(unknown.code, ErrorCode::Unsupported);
+        let keyless = fx
+            .service
+            .set_provider_model("fake-free", "fake-lite")
+            .await
+            .unwrap_err();
+        assert_eq!(keyless.code, ErrorCode::Unsupported);
+        let missing = fx
+            .service
+            .set_provider_model("nope", "fake-lite")
+            .await
+            .unwrap_err();
+        assert_eq!(missing.code, ErrorCode::Unsupported);
+    }
+
+    #[tokio::test]
+    async fn preview_voice_returns_audio_and_writes_nothing() {
+        let fx = fixture(Behaviour::Speak);
+        let preview = fx.service.preview_voice(args("fake-free")).await.unwrap();
+        assert_eq!(preview.format, "wav");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&preview.audio_base64)
+            .unwrap();
+        assert_eq!(
+            bytes.len(),
+            48_000,
+            "the preview is the adapter's bytes, verbatim"
+        );
+        assert_eq!(
+            fx.service
+                .list_clips(ClipQuery::default())
+                .await
+                .unwrap()
+                .total,
+            0
+        );
+        assert_eq!(fx.service.active_job(), None, "a preview is not a job");
+        let leftovers: Vec<_> = std::fs::read_dir(&fx.service.paths.tmp)
+            .unwrap()
+            .flatten()
+            .collect();
+        assert!(leftovers.is_empty());
+        assert_eq!(fx.service.library_stats().await.unwrap().total, 0);
+    }
+
+    #[tokio::test]
+    async fn preview_asks_for_the_same_key_a_generation_would() {
+        let fx = fixture(Behaviour::Speak);
+        let err = fx.service.preview_voice(args("gemini")).await.unwrap_err();
+        assert_eq!(err.code, ErrorCode::MissingKey);
+
+        fx.service
+            .set_provider_key("gemini", "sk-test")
+            .await
+            .unwrap();
+        let preview = fx.service.preview_voice(args("gemini")).await.unwrap();
+        assert!(!preview.audio_base64.is_empty());
+        assert_eq!(
+            *fx.keyed.last_key.lock().unwrap(),
+            Some("sk-test".to_string())
+        );
+
+        let mut empty = args("fake-free");
+        empty.text = "   ".into();
+        assert_eq!(
+            fx.service.preview_voice(empty).await.unwrap_err().code,
+            ErrorCode::EmptyText
+        );
+    }
+
+    #[tokio::test]
+    async fn library_stats_count_and_clear_clips_removes_rows_and_files() {
+        let fx = fixture(Behaviour::Speak);
+        let (sink, rx) = channel_sink();
+        fx.service
+            .synthesize(args("fake-free"), sink)
+            .await
+            .unwrap();
+        assert!(terminal(rx).await.starts_with("done:"));
+        let clip = fx
+            .service
+            .list_clips(ClipQuery::default())
+            .await
+            .unwrap()
+            .clips
+            .remove(0);
+        let file = fx.service.paths.clip_abs(&clip.rel_path);
+        assert!(file.is_file());
+
+        let stats = fx.service.library_stats().await.unwrap();
+        assert_eq!(stats.total, 1);
+        assert_eq!(stats.bytes, clip.bytes);
+        assert_eq!(stats.by_provider.len(), 1);
+        assert_eq!(stats.by_provider[0].provider, "fake-free");
+        assert_eq!(stats.by_provider[0].count, 1);
+
+        // A stray file that no row points at must go too.
+        let stray = fx.service.paths.clips.join("1999/01/stray.wav");
+        std::fs::create_dir_all(stray.parent().unwrap()).unwrap();
+        std::fs::write(&stray, b"x").unwrap();
+
+        assert_eq!(fx.service.clear_clips().await.unwrap(), 1);
+        assert!(!file.exists());
+        assert!(!stray.exists());
+        assert!(
+            !fx.service.paths.clips.join("1999").exists(),
+            "empty dirs are swept"
+        );
+        assert_eq!(fx.service.library_stats().await.unwrap().total, 0);
+        assert!(fx.service.clear_clips().await.unwrap() == 0, "idempotent");
+    }
+
+    #[tokio::test]
+    async fn the_real_gemini_card_lists_its_manifest_models() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::new(dir.path().join("data")).unwrap();
+        let db = Db::open(&paths.db).unwrap();
+        let settings = SettingsStore::load(&paths.settings).unwrap();
+        let service = AppService::open(paths, db, settings).unwrap();
+
+        let cards = service.list_providers().await;
+        let edge = cards.iter().find(|card| card.id == "edge").unwrap();
+        assert!(edge.models.is_empty(), "Edge has no model choice");
+        let gemini = cards.iter().find(|card| card.id == "gemini").unwrap();
+        let ids: Vec<&str> = gemini.models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]);
+        assert!(gemini.models.iter().all(|m| !m.name.is_empty()));
     }
 }

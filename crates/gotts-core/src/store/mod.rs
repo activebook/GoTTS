@@ -3,6 +3,8 @@
 pub mod clips;
 pub mod db;
 pub mod migrations;
+pub mod presets;
 
-pub use clips::{Clip, ClipPage, ClipQuery, NewClip};
+pub use clips::{Clip, ClipPage, ClipQuery, LibraryStats, NewClip, ProviderCount};
 pub use db::Db;
+pub use presets::{Preset, PresetInput};

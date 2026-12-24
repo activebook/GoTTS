@@ -48,6 +48,19 @@ pub async fn test_provider(
     Ok(result)
 }
 
+/// Pick the model a provider synthesizes with (the Providers card's model select).
+#[tauri::command]
+pub async fn set_provider_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider: String,
+    model: String,
+) -> Result<ProviderStatus, AppError> {
+    let status = state.service.set_provider_model(&provider, &model).await?;
+    broadcast_providers(&app, &state).await;
+    Ok(status)
+}
+
 /// `refresh: true` bypasses a fresh cache (the picker's "Reload" action).
 #[tauri::command]
 pub async fn list_voices(

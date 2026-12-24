@@ -1,6 +1,6 @@
 //! The clip library: list, read, mutate, reveal, copy.
 
-use gotts_core::{AppError, ClipQuery};
+use gotts_core::{AppError, ClipQuery, LibraryStats};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
@@ -97,6 +97,50 @@ pub async fn reveal_clip(state: State<'_, AppState>, id: String) -> Result<(), A
 pub async fn reveal_clips_dir(state: State<'_, AppState>) -> Result<(), AppError> {
     tauri_plugin_opener::open_path(&state.service.paths.clips, None::<&str>)
         .map_err(AppError::local)
+}
+
+/// Totals for the rail footer and the filter chips.
+#[tauri::command]
+pub async fn library_stats(state: State<'_, AppState>) -> Result<LibraryStats, AppError> {
+    state.service.library_stats().await
+}
+
+/// Delete every clip — rows and files. The webview confirms first (`docs/01` §3.3).
+#[tauri::command]
+pub async fn clear_clips(app: AppHandle, state: State<'_, AppState>) -> Result<i64, AppError> {
+    let deleted = state.service.clear_clips().await?;
+    let _ = app.emit(
+        LIBRARY_CHANGED,
+        LibraryChanged {
+            kind: LibraryChangeKind::Removed,
+            id: String::new(),
+        },
+    );
+    Ok(deleted)
+}
+
+/// Copy the clip's absolute audio path to the clipboard (Player `…` menu).
+///
+/// The path never reaches the webview: the shell reads it from the database and copies
+/// it in Rust.
+#[tauri::command]
+pub async fn copy_clip_path(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), AppError> {
+    let clip = state.service.get_clip(&id).await?.ok_or_else(gone)?;
+    let path = state.service.paths.clip_abs(&clip.rel_path);
+    app.clipboard()
+        .write_text(path.display().to_string())
+        .map_err(AppError::local)
+}
+
+/// Open the data root (settings, database, clips) in the system file manager. Also the
+/// `reveal_data` action on `E_IO` errors.
+#[tauri::command]
+pub async fn reveal_data_dir(state: State<'_, AppState>) -> Result<(), AppError> {
+    tauri_plugin_opener::open_path(&state.service.paths.root, None::<&str>).map_err(AppError::local)
 }
 
 /// Copy arbitrary text (a clip's transcript) to the system clipboard.

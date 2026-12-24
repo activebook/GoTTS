@@ -6,6 +6,7 @@
 
 pub mod app;
 pub mod library;
+pub mod presets;
 pub mod providers;
 pub mod settings;
 pub mod synth;

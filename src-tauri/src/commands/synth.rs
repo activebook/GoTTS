@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use gotts_core::{AppError, ChunkCount, SynthArgs};
+use gotts_core::{AppError, ChunkCount, SynthArgs, VoicePreview};
 use serde::Serialize;
 use specta::Type;
 use tauri::{AppHandle, State};
@@ -46,4 +46,14 @@ pub fn count_chunks(
     provider: String,
 ) -> Result<ChunkCount, AppError> {
     state.service.count_chunks(&text, &provider)
+}
+
+/// One short sentence for the voice picker (`docs/05` §14). In memory only — nothing is
+/// saved and the job slot is not touched. `format` is `"mp3"` or `"wav"`.
+#[tauri::command]
+pub async fn preview_voice(
+    state: State<'_, AppState>,
+    args: SynthArgs,
+) -> Result<VoicePreview, AppError> {
+    state.service.preview_voice(args).await
 }

@@ -139,6 +139,15 @@ pub struct Voice {
     pub tags: Vec<String>,
 }
 
+/// One model the user may pick for a provider (the Providers page's model select).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelOption {
+    pub id: String,
+    pub name: String,
+    pub note: String,
+}
+
 /// One chunk, ready to synthesize.
 #[derive(Debug, Clone, Copy)]
 pub struct ChunkRequest<'a> {
@@ -224,6 +233,11 @@ pub trait TtsProvider: Send + Sync {
     /// A voice id that is known to exist. Used by connection tests when the active voice
     /// belongs to a different provider, so a test never fails on a stale selection.
     fn default_voice(&self) -> &str;
+
+    /// Models the UI may offer. Empty = the provider has no model choice (Edge).
+    fn models(&self) -> Vec<ModelOption> {
+        Vec::new()
+    }
 
     /// Disk-cache TTL for [`TtsProvider::voices`], in milliseconds
     /// (`docs/03-providers.md` §6). Ignored when [`TtsProvider::voices_are_bundled`].

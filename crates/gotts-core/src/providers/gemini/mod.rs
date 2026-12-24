@@ -20,8 +20,8 @@ use crate::audio::ChunkEncoding;
 use crate::error::ProviderError;
 use crate::providers::http;
 use crate::providers::{
-    Caps, ChunkRequest, ChunkSink, ProviderContext, ProviderDescriptor, SynthEvent, Tier,
-    TtsProvider, Voice,
+    Caps, ChunkRequest, ChunkSink, ModelOption, ProviderContext, ProviderDescriptor, SynthEvent,
+    Tier, TtsProvider, Voice,
 };
 
 const VOICES_MANIFEST: &str = include_str!("../../../manifests/gemini_voices.json");
@@ -143,6 +143,17 @@ impl TtsProvider for GeminiProvider {
     /// manifest (`docs/03-providers.md` §6).
     fn voices_are_bundled(&self) -> bool {
         true
+    }
+
+    fn models(&self) -> Vec<ModelOption> {
+        models()
+            .into_iter()
+            .map(|model| ModelOption {
+                id: model.id,
+                name: model.name,
+                note: model.note,
+            })
+            .collect()
     }
 
     async fn synthesize(

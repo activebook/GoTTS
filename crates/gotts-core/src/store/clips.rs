@@ -109,6 +109,25 @@ impl ClipQuery {
     }
 }
 
+/// Library-wide numbers for the rail footer and the filter chips.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryStats {
+    pub total: i64,
+    /// Sum of `bytes` over every clip row.
+    pub bytes: i64,
+    /// Clips per provider, biggest first. Only providers that have clips appear.
+    pub by_provider: Vec<ProviderCount>,
+}
+
+/// One row of [`LibraryStats::by_provider`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderCount {
+    pub provider: String,
+    pub count: i64,
+}
+
 /// One page of results. `total` counts every match, not just this page.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -228,6 +247,43 @@ impl Db {
         self.with(|conn| {
             let count = conn.query_row("SELECT COUNT(*) FROM clips", [], |row| row.get(0))?;
             Ok(count)
+        })
+    }
+
+    /// Totals for the rail footer and the filter chips (`docs/01-product-ux.md` §3.1).
+    pub fn library_stats(&self) -> Result<LibraryStats, AppError> {
+        self.with(|conn| {
+            let (total, bytes): (i64, i64) = conn.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM clips",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let mut stmt = conn.prepare(
+                "SELECT provider, COUNT(*) FROM clips GROUP BY provider \
+                 ORDER BY COUNT(*) DESC, provider ASC",
+            )?;
+            let by_provider = stmt
+                .query_map([], |row| {
+                    Ok(ProviderCount {
+                        provider: row.get(0)?,
+                        count: row.get(1)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(LibraryStats {
+                total,
+                bytes,
+                by_provider,
+            })
+        })
+    }
+
+    /// Delete every clip row (the FTS index follows via trigger). Returns rows removed;
+    /// the caller is responsible for unlinking the audio files.
+    pub fn clear_clips(&self) -> Result<i64, AppError> {
+        self.with(|conn| {
+            let removed = conn.execute("DELETE FROM clips", [])?;
+            Ok(i64::try_from(removed).unwrap_or(i64::MAX))
         })
     }
 }
