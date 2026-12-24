@@ -13,13 +13,44 @@ export const commands = {
 	getSettings: (options?: InvokeOptions) => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("get_settings", undefined, options)),
 	/** Merge a patch, validate it and persist atomically. Returns the new settings. */
 	updateSettings: (patch: SettingsPatch_Deserialize, options?: InvokeOptions) => typedError<Settings_Serialize, AppError_Serialize>(__TAURI_INVOKE("update_settings", { patch }, options)),
+	/** Every provider card, in registry order. */
+	listProviders: (options?: InvokeOptions) => typedError<ProviderStatus_Serialize[], AppError_Serialize>(__TAURI_INVOKE("list_providers", undefined, options)),
+	/** Store a key in the OS keychain. No network call — `test_provider` verifies it. */
+	setProviderKey: (provider: string, key: string, options?: InvokeOptions) => typedError<ProviderStatus_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_provider_key", { provider, key }, options)),
+	clearProviderKey: (provider: string, options?: InvokeOptions) => typedError<ProviderStatus_Serialize, AppError_Serialize>(__TAURI_INVOKE("clear_provider_key", { provider }, options)),
+	/** Speak a short sentence once and throw the audio away. */
+	testProvider: (provider: string, options?: InvokeOptions) => typedError<TestResult_Serialize, AppError_Serialize>(__TAURI_INVOKE("test_provider", { provider }, options)),
+	/** `refresh: true` bypasses a fresh cache (the picker's "Reload" action). */
+	listVoices: (provider: string, refresh: boolean | null, options?: InvokeOptions) => typedError<VoiceList_Serialize, AppError_Serialize>(__TAURI_INVOKE("list_voices", { provider, refresh }, options)),
 	/**
-	 * Open the clips folder in the system file manager.
-	 * 
-	 * The path comes from `AppPaths`, never from the webview — the webview cannot ask the
-	 * shell to open arbitrary paths.
+	 * Start a job. Returns as soon as the job owns the single slot; a second call while one
+	 * is running fails with `E_BUSY`.
 	 */
+	synthesize: (args: SynthArgs_Deserialize, options?: InvokeOptions) => typedError<JobStarted, AppError_Serialize>(__TAURI_INVOKE("synthesize", { args }, options)),
+	/** Idempotent: cancelling a job that is not running succeeds. */
+	cancelJob: (jobId: string, options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("cancel_job", { jobId }, options)),
+	/**
+	 * Same `split_chunks` code the engine uses, so the composer's "N requests" hint can
+	 * never disagree with what will actually be sent.
+	 */
+	countChunks: (text: string, provider: string, options?: InvokeOptions) => typedError<ChunkCount, AppError_Serialize>(__TAURI_INVOKE("count_chunks", { text, provider }, options)),
+	listClips: (query: ClipQuery_Deserialize, options?: InvokeOptions) => typedError<ClipPageDto_Serialize, AppError_Serialize>(__TAURI_INVOKE("list_clips", { query }, options)),
+	getClip: (id: string, options?: InvokeOptions) => typedError<ClipDto_Serialize, AppError_Serialize>(__TAURI_INVOKE("get_clip", { id }, options)),
+	/** Removes the row **and** the audio file. */
+	deleteClip: (id: string, options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("delete_clip", { id }, options)),
+	/** Title only — the filename on disk never changes (`docs/04` §2). */
+	renameClip: (id: string, title: string, options?: InvokeOptions) => typedError<ClipDto_Serialize, AppError_Serialize>(__TAURI_INVOKE("rename_clip", { id, title }, options)),
+	/**
+	 * Select the clip's file in the system file manager.
+	 * 
+	 * The path comes from the database, never from the webview, and is re-checked against
+	 * the clips folder before it is handed to the OS.
+	 */
+	revealClip: (id: string, options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("reveal_clip", { id }, options)),
+	/** Open the clips folder in the system file manager. */
 	revealClipsDir: (options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("reveal_clips_dir", undefined, options)),
+	/** Copy arbitrary text (a clip's transcript) to the system clipboard. */
+	copyText: (text: string, options?: InvokeOptions) => typedError<null, AppError_Serialize>(__TAURI_INVOKE("copy_text", { text }, options)),
 };
 
 /** Built-in Tauri events */
@@ -132,7 +163,7 @@ export type AppError_Serialize = {
 
 /**  Wire type for `app_info`. */
 export type AppInfo = {
-	/**  App version, read from `src-tauri/Cargo.toml` at compile time. */
+	/**  App version, read from `src-tauri/Cargo.toml` at compile time (ADR-020). */
 	version: string,
 	/**  Resolved data root (`app_data_dir()` or `GOTTS_DATA_DIR`). */
 	dataDir: string,
@@ -144,6 +175,29 @@ export type AppInfo = {
 	dbSchema: number,
 };
 
+/**
+ *  What a provider can do. Read by the UI (which controls to show) and by the engine
+ *  (`max_chars` for chunking).
+ */
+export type Caps = {
+	/**  Audio bytes arrive incrementally while generating. */
+	streaming: boolean,
+	/**  Free-form delivery instructions (Gemini `speech_metadata.style`). */
+	stylePrompt: boolean,
+	/**  Playback-rate control at synthesis time. */
+	speed: boolean,
+	/**  Pitch control (Edge prosody only). */
+	pitch: boolean,
+	/**  Emits word/sentence boundary events. */
+	wordTimings: boolean,
+	/**  Reserved — no UI in v2. */
+	multiSpeaker: boolean,
+	/**  Reserved — no UI in v2. */
+	voiceClone: boolean,
+	/**  Per-request text limit used by `text::split_chunks`. */
+	maxChars: number,
+};
+
 export type CartesiaSettings = CartesiaSettings_Serialize | CartesiaSettings_Deserialize;
 
 export type CartesiaSettings_Deserialize = {
@@ -152,6 +206,119 @@ export type CartesiaSettings_Deserialize = {
 
 export type CartesiaSettings_Serialize = {
 	model: string,
+};
+
+/**  What `count_chunks` reports for the composer's live counter. */
+export type ChunkCount = {
+	chunks: number,
+	chars: number,
+	/**  Per-request character limit of the provider. */
+	limit: number,
+};
+
+/**  A library clip as the webview sees it. */
+export type ClipDto = ClipDto_Serialize | ClipDto_Deserialize;
+
+/**  A library clip as the webview sees it. */
+export type ClipDto_Deserialize = {
+	id: string,
+	title: string,
+	text: string,
+	provider: string,
+	model?: string | null,
+	voiceId: string,
+	voiceName?: string | null,
+	style?: string | null,
+	speed?: number | null,
+	/**  `"wav"` or `"mp3"`. */
+	format: string,
+	bytes: number,
+	durationMs?: number | null,
+	sampleRate?: number | null,
+	channels?: number | null,
+	/**  96 values in `0..=100`, or `null` when peaks could not be computed. */
+	peaks?: number[] | null,
+	chars: number,
+	createdAt: number,
+	updatedAt: number,
+	/**  `"synth"` | `"import_v1"`. */
+	source: string,
+	/**  The row exists but the audio file is gone (deleted outside the app). */
+	missing: boolean,
+	/**  Ready for `<audio src>`. */
+	assetUrl: string,
+};
+
+/**  A library clip as the webview sees it. */
+export type ClipDto_Serialize = {
+	id: string,
+	title: string,
+	text: string,
+	provider: string,
+	model: string | null,
+	voiceId: string,
+	voiceName: string | null,
+	style: string | null,
+	speed: number | null,
+	/**  `"wav"` or `"mp3"`. */
+	format: string,
+	bytes: number,
+	durationMs: number | null,
+	sampleRate: number | null,
+	channels: number | null,
+	/**  96 values in `0..=100`, or `null` when peaks could not be computed. */
+	peaks: number[] | null,
+	chars: number,
+	createdAt: number,
+	updatedAt: number,
+	/**  `"synth"` | `"import_v1"`. */
+	source: string,
+	/**  The row exists but the audio file is gone (deleted outside the app). */
+	missing: boolean,
+	/**  Ready for `<audio src>`. */
+	assetUrl: string,
+};
+
+/**  One page of clips, with paths already replaced by asset URLs. */
+export type ClipPageDto = ClipPageDto_Serialize | ClipPageDto_Deserialize;
+
+/**  One page of clips, with paths already replaced by asset URLs. */
+export type ClipPageDto_Deserialize = {
+	clips: ClipDto_Deserialize[],
+	/**  Every match, not just this page. */
+	total: number,
+	nextOffset?: number | null,
+};
+
+/**  One page of clips, with paths already replaced by asset URLs. */
+export type ClipPageDto_Serialize = {
+	clips: ClipDto_Serialize[],
+	/**  Every match, not just this page. */
+	total: number,
+	nextOffset: number | null,
+};
+
+/**  Library query (`docs/04-data-and-storage.md` §12). Also the wire type of `list_clips`. */
+export type ClipQuery = ClipQuery_Serialize | ClipQuery_Deserialize;
+
+/**  Library query (`docs/04-data-and-storage.md` §12). Also the wire type of `list_clips`. */
+export type ClipQuery_Deserialize = {
+	/**  Free-text search over title + text. */
+	text?: string | null,
+	/**  Provider id, or `None`/`"all"` for every provider. */
+	provider?: string | null,
+	limit?: number,
+	offset?: number,
+};
+
+/**  Library query (`docs/04-data-and-storage.md` §12). Also the wire type of `list_clips`. */
+export type ClipQuery_Serialize = {
+	/**  Free-text search over title + text. */
+	text: string | null,
+	/**  Provider id, or `None`/`"all"` for every provider. */
+	provider: string | null,
+	limit: number,
+	offset: number,
 };
 
 export type ElevenLabsSettings = ElevenLabsSettings_Serialize | ElevenLabsSettings_Deserialize;
@@ -178,6 +345,11 @@ export type GeminiSettings_Deserialize = {
 
 export type GeminiSettings_Serialize = {
 	model: string,
+};
+
+/**  `synthesize` result. Everything else arrives as `job://*` events. */
+export type JobStarted = {
+	jobId: string,
 };
 
 export type MigrationSettings = MigrationSettings_Serialize | MigrationSettings_Deserialize;
@@ -249,6 +421,59 @@ export type ProviderSettings_Serialize = {
 	openaiCompat: OpenAiCompatSettings_Serialize,
 	elevenlabs: ElevenLabsSettings_Serialize,
 	cartesia: CartesiaSettings_Serialize,
+};
+
+/**
+ *  A provider card: the static descriptor plus the live state the UI needs.
+ * 
+ *  Flat on purpose — `#[serde(flatten)]` is not worth the `specta` risk for six fields.
+ */
+export type ProviderStatus = ProviderStatus_Serialize | ProviderStatus_Deserialize;
+
+/**
+ *  A provider card: the static descriptor plus the live state the UI needs.
+ * 
+ *  Flat on purpose — `#[serde(flatten)]` is not worth the `specta` risk for six fields.
+ */
+export type ProviderStatus_Deserialize = {
+	id: string,
+	name: string,
+	tier: Tier,
+	needsKey: boolean,
+	caps: Caps,
+	note: string,
+	docsUrl?: string | null,
+	/**  A key is stored in the keychain. Never the key itself. */
+	hasKey: boolean,
+	/**  `None` until `test_provider` ran in this session. */
+	testedOk?: boolean | null,
+	/**  Model the next generation will use, when the provider offers a choice. */
+	selectedModel?: string | null,
+	/**  A voice list is available without a network call (bundled or cached). */
+	voicesCached: boolean,
+};
+
+/**
+ *  A provider card: the static descriptor plus the live state the UI needs.
+ * 
+ *  Flat on purpose — `#[serde(flatten)]` is not worth the `specta` risk for six fields.
+ */
+export type ProviderStatus_Serialize = {
+	id: string,
+	name: string,
+	tier: Tier,
+	needsKey: boolean,
+	caps: Caps,
+	note: string,
+	docsUrl: string | null,
+	/**  A key is stored in the keychain. Never the key itself. */
+	hasKey: boolean,
+	/**  `None` until `test_provider` ran in this session. */
+	testedOk: boolean | null,
+	/**  Model the next generation will use, when the provider offers a choice. */
+	selectedModel: string | null,
+	/**  A voice list is available without a network call (bundled or cached). */
+	voicesCached: boolean,
 };
 
 export type ProxyMode = "system" | "manual" | "off";
@@ -329,7 +554,131 @@ export type Settings_Serialize = {
 	migration: MigrationSettings_Serialize,
 };
 
+/**  Arguments accepted by `synthesize` (`docs/02-architecture.md` §6.1). */
+export type SynthArgs = SynthArgs_Serialize | SynthArgs_Deserialize;
+
+/**  Arguments accepted by `synthesize` (`docs/02-architecture.md` §6.1). */
+export type SynthArgs_Deserialize = {
+	provider: string,
+	model?: string | null,
+	voiceId: string,
+	voiceName?: string | null,
+	/**  Raw text; the engine normalizes it. */
+	text: string,
+	style?: string | null,
+	speed?: number | null,
+	/**  The UI's preset bookkeeping. The engine ignores it. */
+	presetId?: string | null,
+};
+
+/**  Arguments accepted by `synthesize` (`docs/02-architecture.md` §6.1). */
+export type SynthArgs_Serialize = {
+	provider: string,
+	model: string | null,
+	voiceId: string,
+	voiceName: string | null,
+	/**  Raw text; the engine normalizes it. */
+	text: string,
+	style: string | null,
+	speed: number | null,
+	/**  The UI's preset bookkeeping. The engine ignores it. */
+	presetId: string | null,
+};
+
+/**
+ *  Outcome of `test_provider`. The command itself only fails when the provider is
+ *  unknown or its key is missing — a rejected request is a *result*, not an error.
+ */
+export type TestResult = TestResult_Serialize | TestResult_Deserialize;
+
+/**
+ *  Outcome of `test_provider`. The command itself only fails when the provider is
+ *  unknown or its key is missing — a rejected request is a *result*, not an error.
+ */
+export type TestResult_Deserialize = {
+	ok: boolean,
+	elapsedMs: number,
+	/**  Short human-readable outcome, e.g. `wav · 17280 bytes`. */
+	detail: string,
+	error?: AppError_Deserialize | null,
+};
+
+/**
+ *  Outcome of `test_provider`. The command itself only fails when the provider is
+ *  unknown or its key is missing — a rejected request is a *result*, not an error.
+ */
+export type TestResult_Serialize = {
+	ok: boolean,
+	elapsedMs: number,
+	/**  Short human-readable outcome, e.g. `wav · 17280 bytes`. */
+	detail: string,
+	error: AppError_Serialize | null,
+};
+
 export type Theme = "system" | "light" | "dark";
+
+/**  How a provider is accessed. */
+export type Tier = 
+/**  No account, no key (Edge). */
+"keyless" | 
+/**  Bring your own key. */
+"byok";
+
+/**  One selectable voice. */
+export type Voice = Voice_Serialize | Voice_Deserialize;
+
+/**  What `list_voices` returns to the UI (`docs/02-architecture.md` §6.1). */
+export type VoiceList = VoiceList_Serialize | VoiceList_Deserialize;
+
+/**  What `list_voices` returns to the UI (`docs/02-architecture.md` §6.1). */
+export type VoiceList_Deserialize = {
+	voices: Voice_Deserialize[],
+	/**  Served from cache because the refresh failed. */
+	stale: boolean,
+	/**  Unix ms of the cached snapshot; `None` for bundled manifests. */
+	fetchedAt?: number | null,
+	/**  Why the refresh failed, when `stale`. */
+	error?: string | null,
+};
+
+/**  What `list_voices` returns to the UI (`docs/02-architecture.md` §6.1). */
+export type VoiceList_Serialize = {
+	voices: Voice_Serialize[],
+	/**  Served from cache because the refresh failed. */
+	stale: boolean,
+	/**  Unix ms of the cached snapshot; `None` for bundled manifests. */
+	fetchedAt: number | null,
+	/**  Why the refresh failed, when `stale`. */
+	error: string | null,
+};
+
+/**  One selectable voice. */
+export type Voice_Deserialize = {
+	/**  Provider voice id (Edge `en-US-AriaNeural`, Gemini `Kore`). */
+	id: string,
+	/**  Display name. */
+	name: string,
+	/**  BCP-47 locale, or `None` for multilingual voices. */
+	lang?: string | null,
+	/**  `"Female"` | `"Male"` | `None`. */
+	gender?: string | null,
+	/**  `["News"]`, `["Firm"]`, … */
+	tags: string[],
+};
+
+/**  One selectable voice. */
+export type Voice_Serialize = {
+	/**  Provider voice id (Edge `en-US-AriaNeural`, Gemini `Kore`). */
+	id: string,
+	/**  Display name. */
+	name: string,
+	/**  BCP-47 locale, or `None` for multilingual voices. */
+	lang: string | null,
+	/**  `"Female"` | `"Male"` | `None`. */
+	gender: string | null,
+	/**  `["News"]`, `["Firm"]`, … */
+	tags: string[],
+};
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

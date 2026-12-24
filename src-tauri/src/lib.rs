@@ -4,11 +4,13 @@
 //! exposes `#[tauri::command]`s and owns the typed IPC contract (`tauri-specta`).
 
 mod commands;
+mod dto;
+mod events;
 mod state;
 
 use std::path::PathBuf;
 
-use gotts_core::{AppError, AppPaths, Db, SettingsStore};
+use gotts_core::{AppError, AppPaths, AppService, Db, SettingsStore};
 use tauri::Manager;
 use tauri_specta::{Builder, ErrorHandlingMode, collect_commands};
 
@@ -20,11 +22,29 @@ use crate::state::AppState;
 /// never drift from what the app actually exposes.
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
+        // Every integer we export is a timestamp, a byte count or a character count — all
+        // far below 2^53, so a JS `number` is exact. Without this, specta refuses to export
+        // `i64`/`usize` at all (`pnpm bindings` would fail on `Caps::max_chars`).
+        .dangerously_cast_bigints_to_number()
         .commands(collect_commands![
             commands::app::app_info,
             commands::settings::get_settings,
             commands::settings::update_settings,
+            commands::providers::list_providers,
+            commands::providers::set_provider_key,
+            commands::providers::clear_provider_key,
+            commands::providers::test_provider,
+            commands::providers::list_voices,
+            commands::synth::synthesize,
+            commands::synth::cancel_job,
+            commands::synth::count_chunks,
+            commands::library::list_clips,
+            commands::library::get_clip,
+            commands::library::delete_clip,
+            commands::library::rename_clip,
+            commands::library::reveal_clip,
             commands::library::reveal_clips_dir,
+            commands::library::copy_text,
         ])
         // `Result` mode: commands resolve to `{ status: "ok", data }` or
         // `{ status: "error", error: AppError }`, so the frontend gets the error type too.
@@ -55,13 +75,17 @@ pub fn run() {
 
             let db = Db::open(&paths.db)?;
             let settings = SettingsStore::load(&paths.settings)?;
+            let service = AppService::open(paths.clone(), db, settings)?;
+            // Startup maintenance: a crash or a kill can leave a `.part` file behind.
+            let stale_parts = service.cleanup_tmp();
             tracing::info!(
                 version = env!("CARGO_PKG_VERSION"),
                 data_dir = %paths.root.display(),
+                stale_parts,
                 "GoTTS starting"
             );
 
-            app.manage(AppState::new(paths, db, settings));
+            app.manage(AppState::new(service));
             builder.mount_events(app)?;
             Ok(())
         })

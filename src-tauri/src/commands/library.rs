@@ -1,16 +1,106 @@
-//! Library commands that don't touch clip rows yet (P2 adds the rest).
+//! The clip library: list, read, mutate, reveal, copy.
 
-use gotts_core::AppError;
-use tauri::State;
+use gotts_core::{AppError, ClipQuery};
+use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_clipboard_manager::ClipboardExt;
 
+use crate::dto::{ClipDto, ClipPageDto};
+use crate::events::{LIBRARY_CHANGED, LibraryChangeKind, LibraryChanged};
 use crate::state::AppState;
 
-/// Open the clips folder in the system file manager.
+fn gone() -> AppError {
+    AppError::unsupported("That clip is no longer in your library.")
+}
+
+#[tauri::command]
+pub async fn list_clips(
+    state: State<'_, AppState>,
+    query: ClipQuery,
+) -> Result<ClipPageDto, AppError> {
+    let page = state.service.list_clips(query).await?;
+    Ok(ClipPageDto {
+        clips: page
+            .clips
+            .iter()
+            .map(|clip| ClipDto::new(clip, &state.service.paths))
+            .collect(),
+        total: page.total,
+        next_offset: page.next_offset,
+    })
+}
+
+#[tauri::command]
+pub async fn get_clip(state: State<'_, AppState>, id: String) -> Result<ClipDto, AppError> {
+    let clip = state.service.get_clip(&id).await?.ok_or_else(gone)?;
+    Ok(ClipDto::new(&clip, &state.service.paths))
+}
+
+/// Removes the row **and** the audio file.
+#[tauri::command]
+pub async fn delete_clip(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), AppError> {
+    state.service.delete_clip(&id).await?;
+    let _ = app.emit(
+        LIBRARY_CHANGED,
+        LibraryChanged {
+            kind: LibraryChangeKind::Removed,
+            id,
+        },
+    );
+    Ok(())
+}
+
+/// Title only — the filename on disk never changes (`docs/04` §2).
+#[tauri::command]
+pub async fn rename_clip(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    title: String,
+) -> Result<ClipDto, AppError> {
+    let clip = state
+        .service
+        .rename_clip(&id, &title)
+        .await?
+        .ok_or_else(gone)?;
+    let _ = app.emit(
+        LIBRARY_CHANGED,
+        LibraryChanged {
+            kind: LibraryChangeKind::Renamed,
+            id: clip.id.clone(),
+        },
+    );
+    Ok(ClipDto::new(&clip, &state.service.paths))
+}
+
+/// Select the clip's file in the system file manager.
 ///
-/// The path comes from `AppPaths`, never from the webview — the webview cannot ask the
-/// shell to open arbitrary paths.
+/// The path comes from the database, never from the webview, and is re-checked against
+/// the clips folder before it is handed to the OS.
+#[tauri::command]
+pub async fn reveal_clip(state: State<'_, AppState>, id: String) -> Result<(), AppError> {
+    let clip = state.service.get_clip(&id).await?.ok_or_else(gone)?;
+    let path = state.service.paths.clip_abs(&clip.rel_path);
+    if !path.starts_with(&state.service.paths.clips) {
+        return Err(AppError::local(
+            "refusing to reveal a path outside the clips folder",
+        ));
+    }
+    tauri_plugin_opener::reveal_item_in_dir(&path).map_err(AppError::local)
+}
+
+/// Open the clips folder in the system file manager.
 #[tauri::command]
 pub async fn reveal_clips_dir(state: State<'_, AppState>) -> Result<(), AppError> {
-    let dir = state.paths.clips.clone();
-    tauri_plugin_opener::open_path(&dir, None::<&str>).map_err(AppError::local)
+    tauri_plugin_opener::open_path(&state.service.paths.clips, None::<&str>)
+        .map_err(AppError::local)
+}
+
+/// Copy arbitrary text (a clip's transcript) to the system clipboard.
+#[tauri::command]
+pub async fn copy_text(app: AppHandle, text: String) -> Result<(), AppError> {
+    app.clipboard().write_text(text).map_err(AppError::local)
 }

@@ -13,7 +13,7 @@ use crate::state::AppState;
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
-    /// App version, read from `src-tauri/Cargo.toml` at compile time.
+    /// App version, read from `src-tauri/Cargo.toml` at compile time (ADR-020).
     pub version: String,
     /// Resolved data root (`app_data_dir()` or `GOTTS_DATA_DIR`).
     pub data_dir: String,
@@ -27,7 +27,7 @@ pub struct AppInfo {
 
 #[tauri::command]
 pub async fn app_info(state: State<'_, AppState>) -> Result<AppInfo, AppError> {
-    let db = Arc::clone(&state.db);
+    let db = Arc::clone(&state.service.db);
     // SQLite access is blocking by design; keep it off the async runtime (docs/02 §7).
     let db_schema = tauri::async_runtime::spawn_blocking(move || db.user_version())
         .await
@@ -35,8 +35,8 @@ pub async fn app_info(state: State<'_, AppState>) -> Result<AppInfo, AppError> {
 
     Ok(AppInfo {
         version: env!("CARGO_PKG_VERSION").to_string(),
-        data_dir: state.paths.root.display().to_string(),
-        clips_dir: state.paths.clips.display().to_string(),
+        data_dir: state.service.paths.root.display().to_string(),
+        clips_dir: state.service.paths.clips.display().to_string(),
         platform: std::env::consts::OS.to_string(),
         db_schema,
     })

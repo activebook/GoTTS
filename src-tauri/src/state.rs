@@ -1,24 +1,21 @@
 //! Managed application state (`docs/02-architecture.md` §4).
+//!
+//! One handle, on purpose: [`AppService`] already owns paths, database, settings,
+//! secrets, providers, the voice cache and the job slot. The shell adds nothing but the
+//! event sink and the Tauri plugins.
 
 use std::sync::Arc;
 
-use gotts_core::{AppPaths, Db, SettingsStore};
+use gotts_core::AppService;
 
-/// Everything the commands need. Shared handles are `Arc`s so blocking work can be
-/// moved onto `spawn_blocking` without borrowing the Tauri state.
-#[derive(Debug)]
 pub struct AppState {
-    pub paths: AppPaths,
-    pub db: Arc<Db>,
-    pub settings: Arc<SettingsStore>,
+    pub service: Arc<AppService>,
 }
 
 impl AppState {
-    pub fn new(paths: AppPaths, db: Db, settings: SettingsStore) -> Self {
+    pub fn new(service: AppService) -> Self {
         Self {
-            paths,
-            db: Arc::new(db),
-            settings: Arc::new(settings),
+            service: Arc::new(service),
         }
     }
 }
