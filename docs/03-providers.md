@@ -395,6 +395,8 @@ When the user pins a model, the active voice becomes that model's first voice.
 
 **Pacing**: `min_interval_ms = 1000`.
 
+**As built (P4):** `providers/speech.rs` is shared with `openai_compat`: `build_body` omits `speed` when `None`, clamps to `0.25..4.0` and rounds to 2 decimals; `decode_audio` reads `audio/pcm|audio/l16` (`rate=`/`channels=`, default 24000/1), `audio/wav|x-wav|wave|vnd.wave` (RIFF `fmt `/`data` chunks walked, PCM 16-bit only, `0xFFFFFFFF`/0 length and odd-byte padding handled) and `audio/mpeg|mp3`; anything else → `Upstream` `unexpected audio content type “…”`. `X-Generation-Id` is logged at debug, not stored. Speed rejection memo is process-wide per model id (`SPEED_REJECTED`): on a 400 whose body mentions "speed" while `speed` was sent, the request is retried once without it and later calls skip `speed`. Model-gone mapping: 400/404 with `voice` → `InvalidVoice`; 400/404 with `does not exist`/`not found`/`model`+`invalid` → `Unsupported("the free model list may have changed — Refresh in Providers.")`. Voice mapping: id = name = `supported_voices` entry, `lang` guessed only for `xx-YY…` ids, `tags: ["free", modelId]`. `preferred_voice(cfg)` = first voice of the pinned model (else `""`). Live discovery on 2026-12-24 found a single free speech model with voices — discovery code never assumes 5.
+
 **Probe**: `scripts/probe_openrouter.sh` — list models (jq filter free), then one `POST /audio/speech` with a free model + `response_format: pcm` and inspect headers `content-type`, `x-generation-id`.
 
 ---
@@ -409,6 +411,8 @@ Same speech client as OpenRouter, minus discovery. For users who want their own 
 - `max_chars 4000`, `min_interval 0`.
 - Note in UI: `Any server that implements OpenAI's /audio/speech (Speaches, Kokoro-FastAPI, LM Studio gateways…). GoTTS does not install or manage local servers.`
 - No discovery; voice list is whatever the user typed (`Voice { id: voice, name: voice }`) — voice picker shows a single "Custom: <voice>" row for this provider.
+
+**As built (P4):** `needs_key: false`, `accepts_key: true` (optional bearer); `ProviderStatus.acceptsKey` drives the key UI (`Add key (optional)` → password field → `Save & test`; `Key saved ✓` with Replace/Remove once set). Voice default `alloy`; `preferred_voice(cfg)` = configured voice or `alloy`. **Speed**: `settings.providers.openaiCompat.speed` is edited as a `Send speed` checkbox: `Some(1.0)` on, `None` off; the adapter only includes `speed` in the body when `cfg.speed` is `Some`, using `req.speed ?? cfg.speed`. Base URL: `trim_end_matches('/')` + `/audio/speech`; missing base URL → `Config("Set the Base URL in Providers first.")`; missing model → `Config("Set the Model in Providers first.")`; unknown format → `Config`; 400 mentioning `response_format` and `mp3` → `Config` hint to use `pcm`. `voices_are_bundled()` is true (no cache file). The UI form (`settings/OpenAiCompatForm.svelte`) saves via the whole-`providers` patch and shows `Requests go to <base>/audio/speech`.
 
 ---
 

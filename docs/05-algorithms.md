@@ -248,9 +248,12 @@ pricing exists && is an object &&
 ```
 (So a model priced 0 for prompt/completion but nonzero for anything else is **not** free.)
 
+> **As built (P4):** the implementation is **stricter** than the formula above — a pricing value that is present but *not* numeric (e.g. `"unknown"`) also makes the model **not free** (it is not "ignored"). Rationale: a model whose price we cannot parse must not be advertised as free. Covered by `acme/weird-pricing` in the fixture.
+
 ### 8.3 Rank & take 5
 
 ```
+pricing is a non-empty object (a missing/empty pricing object is not free)
 free = data.filter(is_free)
 dedupe by id (first wins)
 free.sort(by created DESC, then id ASC)
@@ -282,6 +285,8 @@ top5 = free.take(5)
   - fetch failed (stale cache) and pin ∉ cache.free → `state: 'unknown'`.
 - The UI keeps showing the pinned row at the top (with a warn dot for `no-longer-free`, button `Pick another`). **Never auto-delete the user's pin.**
 - `openrouter_pin_model(modelId)`: writes settings (`pinnedModel`, `pinnedModelName` from the cached top5/`free` list, `pinnedAt=now`) → returns fresh `FreeModelsResult`.
+
+> **As built (P4):** the command (a) first calls `openrouter_free_models(false)` so a snapshot exists, (b) rejects an id that is not in `cache.free` with `Unsupported` **without touching the existing pin**, (c) also writes `activeVoice = { provider: "openrouter", model: id, voiceId/voiceName: first supported voice }` and clears the `openrouter` voice cache — the UI does not need a second settings call. `FreeModelsResult.freeTotal` = number of **all** free models (not just the 5 returned in `models`); the panel prints `Showing 5 of N free models` when `N > 5`. Live data on 2026-12-24 had only **1** free speech model, so every view must tolerate 0/1/5 rows.
 
 ### 8.6 Synthesis with a pinned model
 

@@ -83,16 +83,24 @@ Tasks
 
 ---
 
-## P4 — OpenRouter + OpenAI-compatible + top-5-free discovery
+## P4 — OpenRouter + OpenAI-compatible + top-5-free discovery  ✅ (done 2026-12-24)
+
+**Goal:** free-model discovery (never hardcoded ids) + one shared OpenAI-style speech client.
 
 Tasks
-- ☐ `providers::openrouter`: `free_models()` (fetch/filter/rank/top5/cache 24 h/pin states, `05 §8`) + `synthesize` (`/api/v1/audio/speech`, `response_format: "pcm"`, content-type parsing, `speed` best-effort) + fixture tests.
-- ☐ Commands: `openrouter_free_models(forceRefresh)`, `openrouter_pin_model(modelId)`; `list_voices("openrouter", refresh)` returns the pinned model's `supported_voices`.
-- ☐ UI: Providers page OpenRouter card with the embedded **"Top 5 free TTS models right now"** panel: rows (`name`, `#n · updated`, `Use` / `In use ✓`), `Refresh` + "updated Xh ago", states: loading / loaded / stale / empty / error / pinned-unavailable / no-key (`01 §5.2`).
-- ☐ Voice picker: `OPENROUTER · TOP 5 FREE` group (models → voices), pinned row on top, `Use` from picker updates pin; active voice must belong to the pinned model.
-- ☐ `providers::openai_compat`: base URL, optional key, model/voice/format/speed settings; card + voice row; test.
-- ☐ Error copy for OpenRouter specifics (402 no credits, "model may have changed — Refresh").
-- **Exit:** with a real OpenRouter key: top-5 list loads from live API; `Use` on a model → pick a voice → generate WAV works; offline refresh → stale banner + cached list usable; pinned model that vanished shows `no-longer-free` and is not auto-deleted; openai_compat against a local OpenAI-compatible server works without a key.
+- ✅ `providers::openrouter`: `discovery.rs` (fetch `?output_modalities=speech`, filter, dedupe, sort `created` DESC / `id` ASC, top 5, disk cache `openrouter_free.json` TTL 24 h, pin states `free` / `no-longer-free` / `unknown`, stale-on-error) + `synthesize` (`/api/v1/audio/speech`, `response_format: "pcm"`, content-type parsing `pcm`/`wav`/`mp3`, `speed` best-effort with per-model `SPEED_REJECTED` memo, OpenRouter-specific 400/404 copy) + `providers/speech.rs` shared client (`build_body`, `post_speech`, `finish_audio`, `decode_audio`, `strip_wav`, `normalize_speed`).
+- ✅ Commands: `openrouter_free_models(forceRefresh: Option<bool>)`, `openrouter_pin_model(modelId)` (also sets `activeVoice` = pinned model + first voice, emits `providers://changed`); `list_voices("openrouter", refresh)` returns the pinned model's `supported_voices` (tags `["free", modelId]`, TTL 24 h); `list_voices("openai_compat")` returns the single configured voice.
+- ✅ `providers::openai_compat`: base URL (required, `http(s)://`), optional key (`needs_key: false`, `accepts_key: true`), model (required), voice (default `alloy`), format `pcm|wav|mp3`, `speed` = "Send speed" toggle (`Some(1.0)` on / `None` off; only sent when `Some`). Errors: missing config → `Config` copy; 400 `response_format`+mp3 → hint to use pcm; 400/404 voice → `InvalidVoice`.
+- ✅ UI: Providers page OpenRouter card embeds the **"Top 5 free TTS models right now"** panel (`settings/OpenRouterPanel.svelte`): rows `name` + `#n · updated <rel> · N voices` + `Use` / `In use ✓` (row highlighted `bg-accent-soft`), `↻ Refresh`, states: skeleton / loaded / stale banner + Retry / empty / error + Retry / pinned-lost row (warn dot, `no longer free` | `couldn’t check — offline`, `Pick another` = force refresh) / no-key locked; footer `Auto-refreshes · updated <rel>` (+ `Showing 5 of N free models` when N > 5). OpenAI-compatible card embeds `settings/OpenAiCompatForm.svelte` (Base URL / Model / Voice / Format / Send speed, explicit Save, endpoint hint `Requests go to <base>/audio/speech`). `ProviderStatus.acceptsKey` added so the optional-key UI is capability-driven; OpenRouter `Test` disabled until a model is pinned.
+- ✅ Voice picker: `OPENROUTER · TOP 5 FREE` group — pinned model's voices as voice rows (hover preview works because `selectedModel` = pinned model); other free models as rows under `OTHER FREE MODELS` (or `Click a model to pin it` when nothing is pinned) → clicking pins in place and the voices appear without closing; vanished pin shown on top → opens Providers; section header shows `updated <rel>` + `Refresh`; locked copy `Add an OpenRouter key to see free models`. `setActiveVoice` fills the pinned model id for `openrouter`.
+- ✅ Error copy: 402 → quota ("not enough credits"), 400/404 voice → invalid voice, model gone → `the free model list may have changed — Refresh in Providers.`, 429 → rate limited, 401/403 → auth.
+- ➕ Deviations (recorded in `AGENTS.md` #36, `docs/05` §8.2, `docs/03` §5.3–5.4): non-numeric pricing values → **not free**; `free_total` = all free models; pin command writes `activeVoice`; `openai_compat.speed` semantics as above.
+- **Exit status**
+  - ✅ Core: `cargo test --workspace` 252 passed (mock-server tests for OpenRouter synth, speed-retry, content-type decoding, WAV stripping, discovery/pin/stale service flows, OpenAI-compatible keyless test), clippy `-D warnings` + `cargo fmt --check` clean; `pnpm check` 0/0, `pnpm lint`, `pnpm build` green.
+  - ✅ Discovery against the **live** endpoint (2026-12-24): 56 speech models, 1 free with voices (`heygen/heygen-voice-1-turbo:free`, 10 voices) — UI handles 0/1/5 rows; payload shape matches the fixture.
+  - ⬜ **Live with a real OpenRouter key**: no key in the build env → `Use` → voice → generate WAV, 402 copy and stale-banner-on-offline were only exercised by mocked tests.
+  - ⬜ **Live `openai_compat` against a local server** (e.g. openai-edge-tts / Kokoro-FastAPI): adapter covered by mock server only.
+  - ⬜ Real-webview click-through (no GUI control in the build env) and the release `.app` build still pending.
 
 ---
 
