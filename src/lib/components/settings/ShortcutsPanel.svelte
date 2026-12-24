@@ -2,7 +2,7 @@
   import { en } from '../../i18n/en';
 </script>
 
-<div class="max-w-[640px] pb-4">
+<div class="w-full pb-4">
   <h2 class="text-20 font-bold tracking-tight text-text">{en.settings.shortcuts.title}</h2>
 
   <table class="mt-4 w-full border-collapse text-13">

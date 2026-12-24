@@ -29,7 +29,7 @@
   }
 </script>
 
-<div class="max-w-[560px] space-y-6 pb-4">
+<div class="w-full space-y-6 pb-4">
   <div>
     <h2 class="text-20 font-bold tracking-tight text-text">{en.app.name}</h2>
     <p class="mt-1 text-13 text-text-dim">{en.app.tagline}</p>

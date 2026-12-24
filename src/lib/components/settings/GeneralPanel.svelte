@@ -64,7 +64,7 @@
   }
 </script>
 
-<div class="max-w-[560px] space-y-6">
+<div class="w-full space-y-6">
   <h2 class="text-20 font-bold tracking-tight text-text">{en.settings.nav.general}</h2>
 
   <!-- Theme -->

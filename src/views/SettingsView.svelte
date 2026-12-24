@@ -17,7 +17,7 @@
 
 <section class="flex min-h-0 flex-1 flex-col" aria-label={en.settings.title}>
   <!-- Header (56 px) -->
-  <header class="flex h-14 shrink-0 items-center gap-2 border-b border-line pl-2 pr-4" data-tauri-drag-region>
+  <header class="flex h-14 shrink-0 items-center gap-2 border-b border-line pl-3 pr-4" data-tauri-drag-region>
     <button
       type="button"
       class="flex h-7 items-center gap-1 rounded-8 px-2 text-12 text-text-dim transition-colors duration-100 hover:bg-surface-2 hover:text-text"
@@ -29,11 +29,13 @@
     <span class="text-13 font-semibold text-text">{en.settings.title}</span>
   </header>
 
-  <!-- Capped and centred like a preference pane: at 1280 a full-bleed row put a label and
-       its toggle ~600 px apart, and a left-aligned cap left a dead gutter on the right only. -->
-  <div class="mx-auto flex w-full max-w-[1040px] min-h-0 flex-1 gap-4 px-4 pb-2">
+  <!-- Left-aligned like VS Code's settings, not centred like a dialog: the nav then sits
+       under the Back button, on the same inset as the library rail, so the window keeps one
+       grammar. The old centred shell also made the block look off-centre (150 px nav + a
+       560-640 px panel inside a 1040 px shell leaves the dead space on the right only). -->
+  <div class="flex w-full min-h-0 flex-1 gap-5 px-6 pb-3">
     <div
-      class="w-[150px] shrink-0 pt-1"
+      class="w-[172px] shrink-0 pt-1"
       role="tablist"
       aria-orientation="vertical"
       aria-label={en.settings.title}
@@ -56,9 +58,10 @@
     </div>
 
     <div class="min-h-0 min-w-0 flex-1 overflow-y-auto pr-2 pt-1" role="tabpanel">
-      <!-- 760 px keeps a label and its control on one comfortable scan line; full-bleed
-           rows put them ~600 px apart on a 1280 window. -->
-      <div class="max-w-[880px]">
+      <!-- One measure for every tab (660 px): the panel used to cap itself at 560 (General,
+           About) or 640 (Providers, Shortcuts) inside an 880 px column, so the page width
+           jumped whenever you switched tabs. -->
+      <div class="w-full max-w-[660px]">
         {#if app.settingsTab === 'general'}
           <GeneralPanel />
         {:else if app.settingsTab === 'providers'}
