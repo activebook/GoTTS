@@ -313,9 +313,11 @@
     <ErrorBanner />
 
     <div
-      class="relative flex min-h-[120px] flex-1 flex-col rounded-12 border bg-surface transition-colors duration-100 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20 {dropActive
-        ? 'border-accent'
-        : 'border-line'}"
+      class="relative flex min-h-[120px] flex-1 flex-col rounded-12 border bg-surface transition-colors duration-100 {app.busy
+        ? 'border-accent/40'
+        : dropActive
+          ? 'border-accent'
+          : 'border-line focus-within:border-accent/60'}"
       role="group"
       aria-busy={app.busy}
       ondragover={onDragOver}
@@ -332,19 +334,14 @@
         onkeydown={onTextareaKeydown}></textarea>
 
       <div
-        class="pointer-events-none absolute bottom-2 right-3.5 flex items-center gap-2 text-11 {tooLong
+        class="pointer-events-none absolute bottom-2 right-3.5 flex items-center gap-2 text-12 {tooLong
           ? 'text-danger'
           : isLong
             ? 'text-warn'
             : 'text-text-faint'}"
         style="font-variant-numeric: tabular-nums"
-        aria-live="polite"
       >
-        {#if app.busy && app.job}
-          <span class="rounded-6 bg-surface-2 px-1.5 py-0.5 text-text-dim">
-            {progressLabel(app.job)}
-          </span>
-        {:else if app.draft.trim() !== ''}
+        {#if !app.busy && app.draft.trim() !== ''}
           <span title={counts ? en.composer.counterTooltip(requests, counts.limit) : undefined}>
             {tooLong
               ? en.composer.tooLong(MAX_TEXT_CHARS)
@@ -393,11 +390,18 @@
       </select>
     {/if}
 
-    <div class="ml-auto flex shrink-0 items-center">
+    <div class="ml-auto flex min-w-0 shrink items-center gap-3">
+      {#if app.busy && app.job}
+        <span class="flex min-w-0 items-center gap-1.5 text-12 text-text-dim" aria-live="polite">
+          <span class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent" aria-hidden="true"
+          ></span>
+          <span class="truncate">{progressLabel(app.job)}</span>
+        </span>
+      {/if}
       {#if app.busy}
         <button
           type="button"
-          class="flex h-9 items-center gap-2 rounded-10 bg-surface-2 px-3.5 text-13 font-medium text-accent transition-colors duration-100 hover:bg-surface-3"
+          class="flex h-9 shrink-0 items-center gap-2 rounded-10 bg-surface-2 px-3.5 text-13 font-medium text-accent transition-colors duration-100 hover:bg-surface-3"
           onclick={() => void app.stop()}
         >
           <Icon name="stop" size={11} />
@@ -407,7 +411,7 @@
       {:else}
         <button
           type="button"
-          class="flex h-9 items-center gap-2 rounded-10 bg-accent px-3.5 text-13 font-medium text-white transition-colors duration-100 hover:bg-accent-hover active:bg-accent-press disabled:pointer-events-none disabled:opacity-40"
+          class="flex h-9 shrink-0 items-center gap-2 rounded-10 bg-accent px-3.5 text-13 font-medium text-white transition-colors duration-100 hover:bg-accent-hover active:bg-accent-press disabled:pointer-events-none disabled:opacity-40"
           disabled={!canGenerate}
           title={disabledReason}
           onclick={() => void app.generate()}

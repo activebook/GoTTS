@@ -45,7 +45,7 @@
 <div class="mt-3 rounded-10 border border-line bg-surface-2 p-3">
   <div class="flex items-center justify-between gap-2">
     <span class="text-12 font-semibold text-text">{en.openrouter.panelTitle}</span>
-    {#if card.hasKey}
+    {#if card.hasKey && result !== null}
       <button
         type="button"
         class="flex h-6 items-center gap-1 rounded-6 px-1.5 text-11 text-text-dim transition-colors duration-100 hover:bg-surface-3 hover:text-text disabled:opacity-50"

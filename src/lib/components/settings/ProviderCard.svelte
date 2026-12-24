@@ -20,11 +20,14 @@
   const test = $derived(app.tests[card.id] ?? null);
   const testBusy = $derived(app.testing !== null || app.busy);
 
+  // `testedOk` is tri-state: null = saved but never tested. Green would claim health we
+  // have not verified, so an untested key reads as amber (docs/01 §5.1).
   const dotClass = $derived.by((): string => {
     if (!card.needsKey) return compatConfigured ? 'bg-success' : 'bg-text-faint';
     if (!card.hasKey) return 'bg-text-faint';
     const lastOk = test ? test.ok : card.testedOk;
     if (lastOk === false) return 'bg-danger';
+    if (lastOk !== true) return 'bg-warn';
     return 'bg-success';
   });
   const dotTitle = $derived.by((): string => {
@@ -35,9 +38,9 @@
     }
     if (card.hasKey) {
       const lastOk = test ? test.ok : card.testedOk;
-      return lastOk === false
-        ? en.settings.providers.statusFailed
-        : en.settings.providers.statusReady;
+      if (lastOk === false) return en.settings.providers.statusFailed;
+      if (lastOk !== true) return en.settings.providers.statusUntested;
+      return en.settings.providers.statusReady;
     }
     return en.settings.providers.statusNeedsKey;
   });

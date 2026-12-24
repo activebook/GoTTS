@@ -181,9 +181,9 @@
     </div>
   </div>
 
-  <!-- Filter chips (single row; fades at the right edge instead of hard-clipping a chip) -->
+  <!-- Filter chips (wrap, never clip: a 260 px rail cannot fit four pills in one row) -->
   <div
-    class="flex shrink-0 items-center gap-1 overflow-x-auto px-3 pb-2 [mask-image:linear-gradient(to_right,black_calc(100%_-_18px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    class="flex shrink-0 flex-wrap items-center gap-1 px-3 pb-2"
     role="tablist"
     aria-label="Filter by provider"
   >

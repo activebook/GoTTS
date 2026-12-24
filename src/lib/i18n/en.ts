@@ -192,6 +192,7 @@ export const en = {
       statusReady: 'Ready',
       statusNeedsKey: 'No key',
       statusNeedsUrl: 'Needs base URL',
+      statusUntested: 'Key saved, not tested',
       statusFailed: 'Last test failed',
       defaultVoice: (name: string) => `Default voice: ${name}`,
       keyOptional: 'Key is optional — leave empty for local servers.',
