@@ -1,0 +1,15 @@
+{
+  "default": "gemini-3.8-flash-tts",
+  "models": [
+    {
+      "id": "gemini-3.8-flash-tts",
+      "name": "Gemini 3.8 Flash TTS",
+      "note": "Best quality. 130 languages."
+    },
+    {
+      "id": "gemini-3.8-flash-lite-tts",
+      "name": "Gemini 3.8 Flash Lite TTS",
+      "note": "Lower latency, higher volume."
+    }
+  ]
+}

@@ -5,17 +5,30 @@
 //! - Everything here is testable without a webview or the network.
 //! - The shell (`src-tauri`) only wires paths, plugins, commands and events.
 
+pub mod audio;
 pub mod cache;
 pub mod error;
 pub mod paths;
+pub mod providers;
+pub mod secrets;
 pub mod settings;
 pub mod store;
+pub mod text;
+pub mod voices;
 
+pub use audio::{Assembler, ChunkEncoding};
 pub use cache::{CacheEntry, JsonCache};
 pub use error::{AppError, ErrorAction, ErrorCode, ProviderError};
 pub use paths::AppPaths;
+pub use providers::{
+    Caps, ChunkRequest, ChunkSink, ProviderConfig, ProviderContext, ProviderDescriptor,
+    ProviderRegistry, Secret, SynthEvent, Tier, TtsProvider, Voice,
+};
+pub use secrets::{ACCOUNTS, SERVICE, SecretBackend, SecretError, SecretRead, SecretStore};
 pub use settings::{Settings, SettingsPatch, SettingsStore};
-pub use store::Db;
+pub use store::{Clip, ClipPage, ClipQuery, Db, NewClip};
+pub use text::{Chunk, build_filename, derive_title, normalize_for_tts, slugify, split_chunks};
+pub use voices::{VoiceList, VoicesCache};
 
 /// Milliseconds since the Unix epoch (used for `created_at`, cache timestamps, …).
 pub fn now_ms() -> i64 {

@@ -221,13 +221,19 @@ impl AppError {
         err
     }
 
+    /// The provider stream closed without producing a single byte of audio.
+    pub fn empty_audio() -> Self {
+        Self::new(ErrorCode::Upstream, "The provider returned no audio.")
+            .retryable(true)
+            .action(ErrorAction::Retry)
+    }
+
     pub fn text_too_long() -> Self {
         Self::new(
             ErrorCode::TextTooLong,
             "Text is too long (max 50,000 chars).",
         )
     }
-
     pub fn empty_text() -> Self {
         Self::new(ErrorCode::EmptyText, "Nothing to synthesize.")
     }
@@ -252,6 +258,15 @@ impl AppError {
 
     pub fn cancelled() -> Self {
         Self::new(ErrorCode::Cancelled, "Generation cancelled.")
+    }
+
+    /// The OS keychain refused a read/write (`docs/04-data-and-storage.md` §4).
+    ///
+    /// Shown verbatim on the Providers card, so the wording is part of the UX contract.
+    pub fn keychain(detail: impl Display) -> Self {
+        Self::new(ErrorCode::Io, "Keychain unavailable — key not saved.")
+            .action(ErrorAction::OpenProviders)
+            .with_detail(detail)
     }
 
     pub fn unsupported(message: impl Into<String>) -> Self {
