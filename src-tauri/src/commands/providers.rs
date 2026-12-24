@@ -1,6 +1,6 @@
 //! Provider cards: key management, connection tests and voice catalogs.
 
-use gotts_core::{AppError, ProviderStatus, TestResult, VoiceList};
+use gotts_core::{AppError, FreeModelsResult, ProviderStatus, TestResult, VoiceList};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::events::PROVIDERS_CHANGED;
@@ -59,6 +59,32 @@ pub async fn set_provider_model(
     let status = state.service.set_provider_model(&provider, &model).await?;
     broadcast_providers(&app, &state).await;
     Ok(status)
+}
+
+/// Top free OpenRouter speech models (`docs/05-algorithms.md` §8). A fresh cache (< 24 h)
+/// is served without the network unless `force_refresh`; a failed refresh returns the
+/// cached list with `stale: true` and the mapped error message.
+#[tauri::command]
+pub async fn openrouter_free_models(
+    state: State<'_, AppState>,
+    force_refresh: Option<bool>,
+) -> Result<FreeModelsResult, AppError> {
+    state
+        .service
+        .openrouter_free_models(force_refresh.unwrap_or(false))
+        .await
+}
+
+/// Pin a free OpenRouter model: writes `pinnedModel` + makes its first voice active.
+#[tauri::command]
+pub async fn openrouter_pin_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<FreeModelsResult, AppError> {
+    let result = state.service.openrouter_pin_model(&model_id).await?;
+    broadcast_providers(&app, &state).await;
+    Ok(result)
 }
 
 /// `refresh: true` bypasses a fresh cache (the picker's "Reload" action).

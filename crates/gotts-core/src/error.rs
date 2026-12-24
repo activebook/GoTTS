@@ -314,6 +314,7 @@ impl AppError {
             ProviderError::Unsupported(what) => {
                 Self::unsupported(format!("{p} can't do that: {what}"))
             }
+            ProviderError::Config(message) => Self::unsupported(message),
         }
     }
 }
@@ -353,6 +354,10 @@ pub enum ProviderError {
     Cancelled,
     #[error("unsupported: {0}")]
     Unsupported(String),
+    /// The user has not finished configuring this provider (base URL, model, …).
+    /// Becomes `E_UNSUPPORTED` with the message verbatim — it is written for the user.
+    #[error("{0}")]
+    Config(String),
 }
 
 impl ProviderError {
@@ -367,7 +372,8 @@ impl ProviderError {
             | Self::Quota
             | Self::InvalidVoice(_)
             | Self::Cancelled
-            | Self::Unsupported(_) => false,
+            | Self::Unsupported(_)
+            | Self::Config(_) => false,
         }
     }
 
@@ -447,6 +453,11 @@ mod tests {
             (ProviderError::Cancelled, ErrorCode::Cancelled, false),
             (
                 ProviderError::Unsupported("style".into()),
+                ErrorCode::Unsupported,
+                false,
+            ),
+            (
+                ProviderError::Config("Set the Base URL first.".into()),
                 ErrorCode::Unsupported,
                 false,
             ),

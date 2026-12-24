@@ -386,3 +386,176 @@ mod tests {
         );
     }
 }
+
+/// A loopback HTTP server for adapter tests: answers a script of responses in order and
+/// records every request it saw. Test-only — no network, no ports left open.
+#[cfg(test)]
+pub(crate) mod mock {
+    use std::sync::{Arc, Mutex};
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use tokio::task::JoinHandle;
+
+    #[derive(Debug, Clone)]
+    pub struct Captured {
+        pub method: String,
+        pub path: String,
+        pub headers: Vec<(String, String)>,
+        pub body: Vec<u8>,
+    }
+
+    impl Captured {
+        pub fn header(&self, name: &str) -> Option<&str> {
+            self.headers
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.as_str())
+        }
+
+        pub fn json(&self) -> serde_json::Value {
+            serde_json::from_slice(&self.body).unwrap()
+        }
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct Reply {
+        pub status: u16,
+        pub content_type: String,
+        pub body: Vec<u8>,
+    }
+
+    impl Reply {
+        pub fn json(status: u16, body: &serde_json::Value) -> Self {
+            Self {
+                status,
+                content_type: "application/json".into(),
+                body: body.to_string().into_bytes(),
+            }
+        }
+
+        pub fn audio(content_type: &str, body: impl Into<Vec<u8>>) -> Self {
+            Self {
+                status: 200,
+                content_type: content_type.into(),
+                body: body.into(),
+            }
+        }
+
+        pub fn text(status: u16, body: &str) -> Self {
+            Self {
+                status,
+                content_type: "text/plain".into(),
+                body: body.as_bytes().to_vec(),
+            }
+        }
+    }
+
+    pub struct MockServer {
+        pub url: String,
+        pub requests: Arc<Mutex<Vec<Captured>>>,
+    }
+
+    impl MockServer {
+        pub fn requests(&self) -> Vec<Captured> {
+            self.requests.lock().unwrap().clone()
+        }
+    }
+
+    /// Spawn a server on 127.0.0.1 with an ephemeral port. `script(i)` decides the reply
+    /// for the i-th request; when it runs out the last reply repeats.
+    pub fn spawn(replies: Vec<Reply>, expected: usize) -> (MockServer, JoinHandle<()>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::clone(&requests);
+        let handle = tokio::spawn(async move {
+            let listener = TcpListener::from_std(listener).unwrap();
+            for i in 0..expected {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let captured = read_request(&mut socket).await;
+                recorded.lock().unwrap().push(captured);
+                let reply = replies
+                    .get(i)
+                    .or_else(|| replies.last())
+                    .cloned()
+                    .unwrap_or_else(|| Reply::text(500, "no reply scripted"));
+                let head = format!(
+                    "HTTP/1.1 {} X\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    reply.status,
+                    reply.content_type,
+                    reply.body.len()
+                );
+                let _ = socket.write_all(head.as_bytes()).await;
+                let _ = socket.write_all(&reply.body).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+        (
+            MockServer {
+                url: format!("http://{addr}"),
+                requests,
+            },
+            handle,
+        )
+    }
+
+    async fn read_request(socket: &mut tokio::net::TcpStream) -> Captured {
+        let mut buf: Vec<u8> = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let header_end;
+        loop {
+            let n = socket.read(&mut chunk).await.unwrap_or(0);
+            if n == 0 {
+                header_end = buf.len();
+                break;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+            if let Some(pos) = find(&buf, b"\r\n\r\n") {
+                header_end = pos + 4;
+                break;
+            }
+        }
+        let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
+        let mut lines = head.lines();
+        let request_line = lines.next().unwrap_or_default();
+        let mut parts = request_line.split_whitespace();
+        let method = parts.next().unwrap_or_default().to_string();
+        let path = parts.next().unwrap_or_default().to_string();
+        let mut headers = Vec::new();
+        let mut content_length = 0usize;
+        for line in lines {
+            if let Some((name, value)) = line.split_once(':') {
+                let name = name.trim().to_string();
+                let value = value.trim().to_string();
+                if name.eq_ignore_ascii_case("content-length") {
+                    content_length = value.parse().unwrap_or(0);
+                }
+                headers.push((name, value));
+            }
+        }
+        while buf.len() < header_end + content_length {
+            let n = socket.read(&mut chunk).await.unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+        }
+        let body = buf[header_end..buf.len().min(header_end + content_length)].to_vec();
+        Captured {
+            method,
+            path,
+            headers,
+            body,
+        }
+    }
+
+    fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        haystack
+            .windows(needle.len())
+            .position(|window| window == needle)
+    }
+}

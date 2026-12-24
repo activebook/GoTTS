@@ -23,6 +23,7 @@ pub use cache::{CacheEntry, JsonCache};
 pub use engine::{Job, JobManager, JobPhase, JobProgress, JobSink, Pacer, SynthArgs};
 pub use error::{AppError, ErrorAction, ErrorCode, ProviderError};
 pub use paths::AppPaths;
+pub use providers::openrouter::discovery::{FreeModel, FreeModelsResult, PinnedInfo, PinnedState};
 pub use providers::{
     Caps, ChunkRequest, ChunkSink, ModelOption, ProviderConfig, ProviderContext,
     ProviderDescriptor, ProviderRegistry, Secret, SynthEvent, Tier, TtsProvider, Voice,

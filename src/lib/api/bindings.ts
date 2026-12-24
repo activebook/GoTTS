@@ -30,6 +30,14 @@ export const commands = {
 	setProviderModel: (provider: string, model: string, options?: InvokeOptions) => typedError<ProviderStatus_Serialize, AppError_Serialize>(__TAURI_INVOKE("set_provider_model", { provider, model }, options)),
 	/** `refresh: true` bypasses a fresh cache (the picker's "Reload" action). */
 	listVoices: (provider: string, refresh: boolean | null, options?: InvokeOptions) => typedError<VoiceList_Serialize, AppError_Serialize>(__TAURI_INVOKE("list_voices", { provider, refresh }, options)),
+	/**
+	 * Top free OpenRouter speech models (`docs/05-algorithms.md` §8). A fresh cache (< 24 h)
+	 * is served without the network unless `force_refresh`; a failed refresh returns the
+	 * cached list with `stale: true` and the mapped error message.
+	 */
+	openrouterFreeModels: (forceRefresh: boolean | null, options?: InvokeOptions) => typedError<FreeModelsResult_Serialize, AppError_Serialize>(__TAURI_INVOKE("openrouter_free_models", { forceRefresh }, options)),
+	/** Pin a free OpenRouter model: writes `pinnedModel` + makes its first voice active. */
+	openrouterPinModel: (modelId: string, options?: InvokeOptions) => typedError<FreeModelsResult_Serialize, AppError_Serialize>(__TAURI_INVOKE("openrouter_pin_model", { modelId }, options)),
 	listPresets: (options?: InvokeOptions) => typedError<Preset_Serialize[], AppError_Serialize>(__TAURI_INVOKE("list_presets", undefined, options)),
 	/** Create (`preset.id == null`) or update (`preset.id` set); resolves with the stored row. */
 	savePreset: (preset: PresetInput_Deserialize, options?: InvokeOptions) => typedError<Preset_Serialize, AppError_Serialize>(__TAURI_INVOKE("save_preset", { preset }, options)),
@@ -371,6 +379,49 @@ export type ErrorAction = "open_providers" | "retry" | "pick_voice" | "reveal_da
 /**  Stable error codes. Serialized as `E_*` strings; the UI maps `code` → copy. */
 export type ErrorCode = "E_AUTH" | "E_MISSING_KEY" | "E_RATE_LIMIT" | "E_QUOTA" | "E_NETWORK" | "E_TIMEOUT" | "E_INVALID_VOICE" | "E_UPSTREAM" | "E_TEXT_TOO_LONG" | "E_EMPTY_TEXT" | "E_BUSY" | "E_IO" | "E_CANCELLED" | "E_UNSUPPORTED";
 
+/**  One free speech model from OpenRouter (`docs/05` §8.1). */
+export type FreeModel = {
+	id: string,
+	name: string,
+	/**  Unix seconds — OpenRouter's `created` field. */
+	created: number,
+	/**  `supported_voices`, non-empty by construction (`is_free`). */
+	voices: string[],
+};
+
+/**  Wire shape of `openrouter_free_models` / `openrouter_pin_model`. */
+export type FreeModelsResult = FreeModelsResult_Serialize | FreeModelsResult_Deserialize;
+
+/**  Wire shape of `openrouter_free_models` / `openrouter_pin_model`. */
+export type FreeModelsResult_Deserialize = {
+	/**  Top free models, newest first (≤ 5). */
+	models: FreeModel[],
+	/**  How many free speech models exist in total (not just the top 5). */
+	freeTotal: number,
+	/**  Unix ms when the snapshot was fetched. */
+	fetchedAt: number,
+	/**  Served from cache because the refresh failed. */
+	stale: boolean,
+	pinned?: PinnedInfo | null,
+	/**  Why the refresh failed, when `stale`. */
+	error?: string | null,
+};
+
+/**  Wire shape of `openrouter_free_models` / `openrouter_pin_model`. */
+export type FreeModelsResult_Serialize = {
+	/**  Top free models, newest first (≤ 5). */
+	models: FreeModel[],
+	/**  How many free speech models exist in total (not just the top 5). */
+	freeTotal: number,
+	/**  Unix ms when the snapshot was fetched. */
+	fetchedAt: number,
+	/**  Served from cache because the refresh failed. */
+	stale: boolean,
+	pinned: PinnedInfo | null,
+	/**  Why the refresh failed, when `stale`. */
+	error: string | null,
+};
+
 export type GeminiSettings = GeminiSettings_Serialize | GeminiSettings_Deserialize;
 
 export type GeminiSettings_Deserialize = {
@@ -451,6 +502,21 @@ export type OpenRouterSettings_Serialize = {
 	/**  Unix ms when the pin was set. */
 	pinnedAt: number | null,
 };
+
+export type PinnedInfo = {
+	id: string,
+	name: string,
+	state: PinnedState,
+};
+
+/**  What happened to the user's pinned model (`docs/05` §8.5). */
+export type PinnedState = 
+/**  The pinned id is in the current free list. */
+"free" | 
+/**  A fresh snapshot no longer contains the pinned id. The pin is kept. */
+"no-longer-free" | 
+/**  The snapshot is stale (refresh failed), so we cannot tell. */
+"unknown";
 
 /**  One saved preset. */
 export type Preset = Preset_Serialize | Preset_Deserialize;

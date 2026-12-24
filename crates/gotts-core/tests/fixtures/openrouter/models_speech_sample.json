@@ -1,0 +1,83 @@
+{
+  "data": [
+    {
+      "id": "acme/expensive-tts",
+      "name": "Acme Expensive TTS",
+      "created": 1700001000,
+      "pricing": { "prompt": "0.00001", "completion": "0.00002" },
+      "supported_voices": ["nova", "echo"]
+    },
+    {
+      "id": "acme/paid-tts",
+      "name": "Acme Paid TTS",
+      "created": 1700000900,
+      "pricing": { "prompt": "0.000001", "completion": "0.00001" },
+      "supported_voices": ["alloy", "onyx"]
+    },
+    {
+      "id": "acme/numeric-zero-but-paid",
+      "name": "Acme Mixed Pricing TTS",
+      "created": 1700000800,
+      "pricing": { "prompt": 0, "request": 0.02 },
+      "supported_voices": ["voice-a"]
+    },
+    {
+      "id": "acme/free-without-voices",
+      "name": "Acme Free Without Voices",
+      "created": 1700000700,
+      "pricing": { "prompt": "0", "completion": "0" }
+    },
+    {
+      "id": "acme/weird-pricing",
+      "name": "Acme Unknown Pricing TTS",
+      "created": 1700000600,
+      "pricing": { "prompt": "0", "request": "unknown" },
+      "supported_voices": ["voice-a"]
+    },
+    {
+      "id": "acme/newest-voice",
+      "name": "Newest Voice",
+      "created": 1700000500,
+      "pricing": { "prompt": "0", "completion": "0" },
+      "supported_voices": ["aurora", "blaze", "cinder"]
+    },
+    {
+      "id": "acme/newest-voice",
+      "name": "Duplicate Newest (should lose)",
+      "created": 1700000499,
+      "pricing": { "prompt": "0", "completion": "0" },
+      "supported_voices": ["shadow"]
+    },
+    {
+      "id": "acme/gamma-voice",
+      "name": "Acme Gamma Voice",
+      "created": 1700000400,
+      "pricing": { "prompt": "0", "completion": "0" },
+      "supported_voices": ["gamma-one", "gamma-two"]
+    },
+    {
+      "id": "acme/delta-voice",
+      "name": "Acme Delta Voice",
+      "created": 1700000350,
+      "pricing": { "prompt": 0, "completion": 0, "image": null },
+      "supported_voices": ["delta-one"]
+    },
+    {
+      "id": "acme/beta-voice",
+      "name": "Acme Beta Voice",
+      "created": 1700000300,
+      "pricing": { "prompt": "0", "completion": "0" },
+      "supported_voices": [
+        "b01", "b02", "b03", "b04", "b05", "b06",
+        "b07", "b08", "b09", "b10", "b11", "b12"
+      ]
+    },
+    {
+      "id": "acme/alpha-voice",
+      "name": "Acme Alpha Voice",
+      "created": 1700000300,
+      "pricing": { "prompt": "0", "completion": "0" },
+      "supported_voices": ["alpha-one", "alpha-two"]
+    }
+  ]
+}

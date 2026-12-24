@@ -37,6 +37,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::providers::test_provider,
             commands::providers::set_provider_model,
             commands::providers::list_voices,
+            commands::providers::openrouter_free_models,
+            commands::providers::openrouter_pin_model,
             commands::presets::list_presets,
             commands::presets::save_preset,
             commands::presets::delete_preset,

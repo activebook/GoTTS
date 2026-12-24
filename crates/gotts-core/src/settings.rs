@@ -260,6 +260,27 @@ impl Settings {
         if self.active_voice.voice_id.trim().is_empty() {
             return Err(AppError::unsupported("A voice must be selected."));
         }
+        if let Some(url) = self
+            .providers
+            .openai_compat
+            .base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+        {
+            let lower = url.to_ascii_lowercase();
+            if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+                return Err(AppError::unsupported(
+                    "Base URL must start with http:// or https://.",
+                ));
+            }
+        }
+        if !matches!(
+            self.providers.openai_compat.format.as_str(),
+            "pcm" | "wav" | "mp3"
+        ) {
+            return Err(AppError::unsupported("Format must be pcm, wav or mp3."));
+        }
         Ok(())
     }
 }

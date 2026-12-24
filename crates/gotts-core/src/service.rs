@@ -20,14 +20,19 @@ use specta::Type;
 use crate::audio::ChunkEncoding;
 use crate::engine::{Job, JobManager, JobSink, Pacer, SynthArgs};
 use crate::error::{AppError, ErrorCode, ProviderError};
+use crate::now_ms;
 use crate::paths::AppPaths;
 use crate::providers::http;
+use crate::providers::openrouter;
+use crate::providers::openrouter::discovery::{
+    self, FreeModelsResult, OpenRouterCache, SharedOpenRouterCache, TOP_N,
+};
 use crate::providers::{
     Caps, ChunkRequest, ChunkSink, ModelOption, ProviderConfig, ProviderContext, ProviderRegistry,
     Secret, SynthEvent, Tier, TtsProvider,
 };
 use crate::secrets::SecretStore;
-use crate::settings::{Settings, SettingsPatch, SettingsStore};
+use crate::settings::{ActiveVoice, OpenRouterSettings, Settings, SettingsPatch, SettingsStore};
 use crate::store::{Clip, ClipPage, ClipQuery, Db, LibraryStats, Preset, PresetInput};
 use crate::text;
 use crate::voices::{VoiceList, VoicesCache};
@@ -132,13 +137,8 @@ pub struct AppService {
 impl AppService {
     /// Production wiring: OS keychain + the compiled-in adapters.
     pub fn open(paths: AppPaths, db: Db, settings: SettingsStore) -> Result<Self, AppError> {
-        Self::new(
-            paths,
-            db,
-            settings,
-            SecretStore::keyring(),
-            ProviderRegistry::new(),
-        )
+        let registry = ProviderRegistry::new(paths.cache.clone());
+        Self::new(paths, db, settings, SecretStore::keyring(), registry)
     }
 
     /// Full control — tests inject a memory keychain and fake adapters.
@@ -216,6 +216,7 @@ impl AppService {
                 base_url: settings.providers.openai_compat.base_url,
                 format: Some(settings.providers.openai_compat.format),
                 voice: Some(settings.providers.openai_compat.voice),
+                speed: settings.providers.openai_compat.speed,
             },
             "elevenlabs" => ProviderConfig {
                 model: Some(settings.providers.elevenlabs.model),
@@ -264,12 +265,13 @@ impl AppService {
     pub async fn status(&self, provider: &str) -> Result<ProviderStatus, AppError> {
         let adapter = self.adapter(provider)?;
         let descriptor = adapter.descriptor();
-        let has_key = descriptor.needs_key && self.api_key(provider).await.is_some();
+        let has_key = adapter.accepts_key() && self.api_key(provider).await.is_some();
+        let cfg = self.provider_config(provider);
         Ok(ProviderStatus {
             tested_ok: self.tested.lock().unwrap().get(provider).copied(),
-            selected_model: self.provider_config(provider).model,
+            selected_model: cfg.model.clone(),
             voices_cached: adapter.voices_are_bundled() || self.voices.cached(provider).is_some(),
-            default_voice: adapter.default_voice().to_string(),
+            default_voice: adapter.preferred_voice(&cfg),
             models: adapter.models(),
             has_key,
             id: descriptor.id,
@@ -302,7 +304,7 @@ impl AppService {
     ) -> Result<ProviderStatus, AppError> {
         let adapter = self.adapter(provider)?;
         let descriptor = adapter.descriptor();
-        if !descriptor.needs_key {
+        if !adapter.accepts_key() {
             return Err(AppError::unsupported(format!(
                 "{} does not use an API key.",
                 descriptor.name
@@ -322,7 +324,7 @@ impl AppService {
     pub async fn clear_provider_key(&self, provider: &str) -> Result<ProviderStatus, AppError> {
         let adapter = self.adapter(provider)?;
         let descriptor = adapter.descriptor();
-        if !descriptor.needs_key {
+        if !adapter.accepts_key() {
             return Err(AppError::unsupported(format!(
                 "{} does not use an API key.",
                 descriptor.name
@@ -375,7 +377,7 @@ impl AppService {
     pub async fn test_provider(&self, provider: &str) -> Result<TestResult, AppError> {
         let adapter = self.adapter(provider)?;
         let descriptor = adapter.descriptor();
-        let key = if descriptor.needs_key {
+        let key = if adapter.accepts_key() {
             self.api_key(provider).await
         } else {
             None
@@ -452,7 +454,7 @@ impl AppService {
         if active.provider == provider && !active.voice_id.trim().is_empty() {
             active.voice_id
         } else {
-            adapter.default_voice().to_string()
+            adapter.preferred_voice(&self.provider_config(provider))
         }
     }
 
@@ -466,7 +468,7 @@ impl AppService {
         }
         let adapter = self.adapter(&args.provider)?;
         let descriptor = adapter.descriptor();
-        let key = if descriptor.needs_key {
+        let key = if adapter.accepts_key() {
             self.api_key(&args.provider).await
         } else {
             None
@@ -519,7 +521,7 @@ impl AppService {
 
     pub async fn list_voices(&self, provider: &str, refresh: bool) -> Result<VoiceList, AppError> {
         let adapter = self.adapter(provider)?;
-        let key = if adapter.descriptor().needs_key {
+        let key = if adapter.accepts_key() {
             self.api_key(provider).await
         } else {
             None
@@ -528,6 +530,129 @@ impl AppService {
         self.voices
             .list(provider, adapter.as_ref(), &ctx, refresh)
             .await
+    }
+
+    // ── openrouter discovery ──────────────────────────────────────────────────
+
+    fn openrouter_cache(&self) -> Result<SharedOpenRouterCache, AppError> {
+        self.registry
+            .openrouter_cache()
+            .cloned()
+            .ok_or_else(|| AppError::unsupported("OpenRouter discovery is not available."))
+    }
+
+    /// Top free OpenRouter speech models (`docs/05` §8).
+    ///
+    /// A fresh cache (< 24 h) answers without the network unless `force_refresh`. An
+    /// expired cache or a forced refresh fetches; a failed fetch serves the cached list
+    /// as `stale: true` with the mapped error message, and only fails when nothing is
+    /// cached at all.
+    pub async fn openrouter_free_models(
+        &self,
+        force_refresh: bool,
+    ) -> Result<FreeModelsResult, AppError> {
+        let cache_store = self.openrouter_cache()?;
+        let pin = self.settings.get().providers.openrouter;
+        let cached = cache_store.load();
+        if !force_refresh
+            && let Some(cache) = &cached
+            && discovery::is_cache_fresh(cache, now_ms())
+        {
+            return Ok(discovery::build_result(cache, false, None, &pin));
+        }
+
+        let key = self.api_key(openrouter::ID).await;
+        let http = self.http.read().unwrap().client.clone();
+        match discovery::fetch_free_models(&http, cache_store.models_url(), key.as_ref()).await {
+            Ok(free) => {
+                let top5 = free
+                    .iter()
+                    .take(TOP_N)
+                    .map(|model| model.id.clone())
+                    .collect();
+                let cache = OpenRouterCache {
+                    fetched_at: now_ms(),
+                    free,
+                    top5,
+                };
+                if let Err(err) = cache_store.store(&cache) {
+                    tracing::warn!(error = %err, "couldn't persist openrouter_free.json");
+                }
+                Ok(discovery::build_result(&cache, false, None, &pin))
+            }
+            Err(err) => {
+                let app_err = AppError::from_provider_err("OpenRouter", err);
+                match cached {
+                    Some(cache) => Ok(discovery::build_result(
+                        &cache,
+                        true,
+                        Some(app_err.message),
+                        &pin,
+                    )),
+                    None => Err(app_err),
+                }
+            }
+        }
+    }
+
+    /// Pin a free OpenRouter model (`docs/05` §8.5). Writes `pinnedModel` /
+    /// `pinnedModelName` / `pinnedAt`, makes the model's first voice the active voice,
+    /// drops the cached voice list (it is derived from the pin) and returns the fresh
+    /// discovery result. Only ids in the cached free list are accepted; a pin is never
+    /// cleared by a refresh.
+    pub async fn openrouter_pin_model(&self, model_id: &str) -> Result<FreeModelsResult, AppError> {
+        let cache_store = self.openrouter_cache()?;
+        let model_id = model_id.trim();
+        // Ensures a snapshot exists (fetches when the cache is missing or expired).
+        let snapshot = self.openrouter_free_models(false).await?;
+        let Some(cache) = cache_store.load() else {
+            return Err(AppError::unsupported(
+                "OpenRouter free models are not loaded yet.",
+            ));
+        };
+        let Some(model) = cache
+            .free
+            .iter()
+            .find(|model| model.id == model_id)
+            .cloned()
+        else {
+            return Err(AppError::unsupported(format!(
+                "“{model_id}” isn’t a free OpenRouter speech model right now — Refresh the list."
+            )));
+        };
+        let Some(first_voice) = model.voices.first().cloned() else {
+            return Err(AppError::unsupported(format!(
+                "“{model_id}” declares no voices."
+            )));
+        };
+
+        let mut providers = self.settings.get().providers;
+        providers.openrouter = OpenRouterSettings {
+            pinned_model: Some(model.id.clone()),
+            pinned_model_name: Some(model.name.clone()),
+            pinned_at: Some(now_ms()),
+        };
+        self.update_settings(SettingsPatch {
+            providers: Some(providers),
+            active_voice: Some(ActiveVoice {
+                provider: openrouter::ID.to_string(),
+                model: Some(model.id.clone()),
+                voice_id: first_voice.clone(),
+                voice_name: Some(first_voice),
+            }),
+            ..SettingsPatch::default()
+        })
+        .await?;
+        if let Err(err) = self.voices.clear(openrouter::ID) {
+            tracing::warn!(error = %err, "couldn't clear the openrouter voice cache");
+        }
+        let pin = self.settings.get().providers.openrouter;
+        Ok(discovery::build_result(
+            &cache,
+            snapshot.stale,
+            snapshot.error,
+            &pin,
+        ))
     }
 
     // ── generation ────────────────────────────────────────────────────────────
@@ -556,7 +681,7 @@ impl AppService {
     ) -> Result<String, AppError> {
         let adapter = self.adapter(&args.provider)?;
         let descriptor = adapter.descriptor();
-        let key = if descriptor.needs_key {
+        let key = if adapter.accepts_key() {
             self.api_key(&args.provider).await
         } else {
             None
@@ -1630,6 +1755,328 @@ mod tests {
         );
         assert_eq!(fx.service.library_stats().await.unwrap().total, 0);
         assert!(fx.service.clear_clips().await.unwrap() == 0, "idempotent");
+    }
+
+    // ── P4: OpenRouter discovery + OpenAI-compatible ──────────────────────────
+
+    use crate::providers::http::mock::{self, Reply};
+    use crate::providers::openrouter::discovery::{FreeModel, OpenRouterCache};
+    use crate::settings::{OpenAiCompatSettings, OpenRouterSettings, ProxySettings};
+
+    fn openrouter_service(dir: &tempfile::TempDir, base_url: &str) -> AppService {
+        let paths = AppPaths::new(dir.path().join("data")).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let settings = SettingsStore::load(&paths.settings).unwrap();
+        settings
+            .update(SettingsPatch {
+                proxy: Some(ProxySettings {
+                    mode: ProxyMode::Off,
+                    url: None,
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        let registry = ProviderRegistry::new_with_openrouter_base(paths.cache.clone(), base_url);
+        AppService::new(
+            paths,
+            db,
+            settings,
+            SecretStore::with_backend(Arc::new(MemoryBackend::new())),
+            registry,
+        )
+        .unwrap()
+    }
+
+    fn seed_openrouter_cache(service: &AppService, fetched_at: i64) {
+        let free = vec![
+            FreeModel {
+                id: "acme/gamma-voice".into(),
+                name: "Acme Gamma".into(),
+                created: 300,
+                voices: vec!["gamma-one".into(), "gamma-two".into()],
+            },
+            FreeModel {
+                id: "acme/alpha-voice".into(),
+                name: "Acme Alpha".into(),
+                created: 200,
+                voices: vec!["alpha-one".into()],
+            },
+        ];
+        let cache = OpenRouterCache {
+            fetched_at,
+            top5: free.iter().map(|model| model.id.clone()).collect(),
+            free,
+        };
+        std::fs::write(
+            service.paths.cache.join("openrouter_free.json"),
+            serde_json::to_vec(&cache).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn openrouter_free_models_serves_a_fresh_cache_and_pin_sets_voice_and_models() {
+        let dir = tempfile::tempdir().unwrap();
+        // Dead port: a fresh cache means discovery must never touch the network.
+        let service = openrouter_service(&dir, "http://127.0.0.1:9/models");
+        let now = now_ms();
+        seed_openrouter_cache(&service, now);
+
+        let result = service.openrouter_free_models(false).await.unwrap();
+        assert!(!result.stale);
+        assert_eq!(result.fetched_at, now);
+        assert_eq!(result.free_total, 2);
+        let ids: Vec<&str> = result.models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["acme/gamma-voice", "acme/alpha-voice"]);
+        assert!(result.pinned.is_none());
+
+        let pinned = service
+            .openrouter_pin_model("acme/gamma-voice")
+            .await
+            .unwrap();
+        let info = pinned.pinned.unwrap();
+        assert_eq!(info.state, crate::providers::openrouter::PinnedState::Free);
+        assert_eq!(info.name, "Acme Gamma");
+
+        let settings = service.settings();
+        assert_eq!(
+            settings.providers.openrouter.pinned_model.as_deref(),
+            Some("acme/gamma-voice")
+        );
+        assert_eq!(
+            settings.providers.openrouter.pinned_model_name.as_deref(),
+            Some("Acme Gamma")
+        );
+        assert!(settings.providers.openrouter.pinned_at.is_some());
+        assert_eq!(settings.active_voice.provider, "openrouter");
+        assert_eq!(settings.active_voice.voice_id, "gamma-one");
+        assert_eq!(
+            settings.active_voice.model.as_deref(),
+            Some("acme/gamma-voice")
+        );
+
+        // The voice list now reflects the pinned model (old cache was dropped).
+        let voices = service.list_voices("openrouter", false).await.unwrap();
+        let voice_ids: Vec<&str> = voices.voices.iter().map(|v| v.id.as_str()).collect();
+        assert_eq!(voice_ids, ["gamma-one", "gamma-two"]);
+        let card = service.status("openrouter").await.unwrap();
+        assert_eq!(card.selected_model.as_deref(), Some("acme/gamma-voice"));
+        assert_eq!(card.default_voice, "gamma-one");
+
+        let switched = service
+            .openrouter_pin_model("acme/alpha-voice")
+            .await
+            .unwrap();
+        assert_eq!(switched.pinned.unwrap().id, "acme/alpha-voice");
+        assert_eq!(service.settings().active_voice.voice_id, "alpha-one");
+
+        // Only ids in the free list may be pinned.
+        let err = service
+            .openrouter_pin_model("acme/paid-tts")
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Unsupported);
+        assert_eq!(
+            service
+                .settings()
+                .providers
+                .openrouter
+                .pinned_model
+                .as_deref(),
+            Some("acme/alpha-voice"),
+            "a rejected pin leaves the previous pin alone"
+        );
+    }
+
+    #[tokio::test]
+    async fn openrouter_forced_refresh_fetches_and_reports_a_vanished_pin_without_clearing_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/openrouter/models_speech_sample.json"
+        ))
+        .unwrap();
+        let (server, handle) = mock::spawn(
+            vec![Reply {
+                status: 200,
+                content_type: "application/json".into(),
+                body: body.into_bytes(),
+            }],
+            1,
+        );
+        let service = openrouter_service(&dir, &format!("{}/models", server.url));
+
+        // Pin something the new snapshot no longer has.
+        let mut providers = service.settings().providers;
+        providers.openrouter = OpenRouterSettings {
+            pinned_model: Some("acme/vanished".into()),
+            pinned_model_name: Some("Vanished TTS".into()),
+            pinned_at: Some(1),
+        };
+        service
+            .update_settings(SettingsPatch {
+                providers: Some(providers),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        let result = service.openrouter_free_models(true).await.unwrap();
+        handle.await.unwrap();
+        assert!(!result.stale);
+        assert_eq!(result.models.len(), 5);
+        assert_eq!(result.free_total, 5);
+        assert_eq!(result.models[0].id, "acme/newest-voice");
+        let info = result.pinned.unwrap();
+        assert_eq!(
+            info.state,
+            crate::providers::openrouter::PinnedState::NoLongerFree
+        );
+        assert_eq!(info.name, "Vanished TTS");
+        assert_eq!(
+            service
+                .settings()
+                .providers
+                .openrouter
+                .pinned_model
+                .as_deref(),
+            Some("acme/vanished"),
+            "a vanished pin is reported, never auto-deleted"
+        );
+        assert!(service.paths.cache.join("openrouter_free.json").is_file());
+
+        // A fresh follow-up call is served from cache — the mock server is gone now.
+        let cached = service.openrouter_free_models(false).await.unwrap();
+        assert!(!cached.stale);
+        assert_eq!(cached.models.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn openrouter_failed_refresh_serves_a_stale_cache_with_the_error_and_unknown_pin() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = openrouter_service(&dir, "http://127.0.0.1:9/models");
+        seed_openrouter_cache(&service, now_ms() - 25 * 60 * 60 * 1000);
+        let mut providers = service.settings().providers;
+        providers.openrouter = OpenRouterSettings {
+            pinned_model: Some("acme/newer-model".into()),
+            pinned_model_name: Some("Newer".into()),
+            pinned_at: Some(1),
+        };
+        service
+            .update_settings(SettingsPatch {
+                providers: Some(providers),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        let result = service.openrouter_free_models(false).await.unwrap();
+        assert!(result.stale);
+        assert!(
+            result.error.is_some(),
+            "stale result carries the mapped error"
+        );
+        assert_eq!(result.models.len(), 2, "the cached list is still usable");
+        assert_eq!(
+            result.pinned.unwrap().state,
+            crate::providers::openrouter::PinnedState::Unknown
+        );
+        assert_eq!(
+            service
+                .settings()
+                .providers
+                .openrouter
+                .pinned_model
+                .as_deref(),
+            Some("acme/newer-model"),
+            "the pin survives a stale refresh"
+        );
+
+        // With nothing cached, the same failure is a hard error.
+        let dir2 = tempfile::tempdir().unwrap();
+        let empty = openrouter_service(&dir2, "http://127.0.0.1:9/models");
+        let err = empty.openrouter_free_models(false).await.unwrap_err();
+        assert_eq!(err.code, ErrorCode::Network);
+    }
+
+    #[tokio::test]
+    async fn openai_compat_card_accepts_an_optional_key_and_tests_a_keyless_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::new(dir.path().join("data")).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let settings = SettingsStore::load(&paths.settings).unwrap();
+        settings
+            .update(SettingsPatch {
+                proxy: Some(ProxySettings {
+                    mode: ProxyMode::Off,
+                    url: None,
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        let registry = ProviderRegistry::new(paths.cache.clone());
+        let service = AppService::new(
+            paths,
+            db,
+            settings,
+            SecretStore::with_backend(Arc::new(MemoryBackend::new())),
+            registry,
+        )
+        .unwrap();
+
+        // Unconfigured → the test fails with a configuration error, not a crash.
+        let unconfigured = service.test_provider("openai_compat").await.unwrap();
+        assert!(!unconfigured.ok);
+        assert_eq!(unconfigured.error.unwrap().code, ErrorCode::Unsupported);
+
+        // Configure against a mock local server — no key needed.
+        let (server, handle) = mock::spawn(vec![Reply::audio("audio/pcm", vec![3u8; 96])], 1);
+        let mut providers = service.settings().providers;
+        providers.openai_compat = OpenAiCompatSettings {
+            base_url: Some(format!("{}/v1", server.url)),
+            model: Some("kokoro".into()),
+            voice: "af_bella".into(),
+            format: "pcm".into(),
+            speed: None,
+        };
+        service
+            .update_settings(SettingsPatch {
+                providers: Some(providers),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        let card = service.status("openai_compat").await.unwrap();
+        assert!(!card.needs_key, "the provider is usable without a key");
+        assert!(!card.has_key);
+        assert_eq!(card.default_voice, "af_bella");
+        let voices = service.list_voices("openai_compat", false).await.unwrap();
+        assert_eq!(voices.voices.len(), 1);
+        assert_eq!(voices.voices[0].id, "af_bella");
+
+        let result = service.test_provider("openai_compat").await.unwrap();
+        handle.await.unwrap();
+        assert!(result.ok, "{result:?}");
+        assert!(result.detail.contains("wav"), "{}", result.detail);
+        assert_eq!(
+            service.status("openai_compat").await.unwrap().tested_ok,
+            Some(true)
+        );
+        let req = &server.requests()[0];
+        assert_eq!(req.path, "/v1/audio/speech");
+        assert_eq!(req.header("authorization"), None, "keyless request");
+        assert_eq!(req.json()["model"], "kokoro");
+        assert_eq!(req.json()["voice"], "af_bella");
+
+        // A key is optional but may still be stored and cleared.
+        let with_key = service
+            .set_provider_key("openai_compat", "sk-optional")
+            .await
+            .unwrap();
+        assert!(with_key.has_key);
+        let cleared = service.clear_provider_key("openai_compat").await.unwrap();
+        assert!(!cleared.has_key);
     }
 
     #[tokio::test]

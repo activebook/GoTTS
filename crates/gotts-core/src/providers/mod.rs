@@ -10,6 +10,9 @@
 pub mod edge;
 pub mod gemini;
 pub mod http;
+pub mod openai_compat;
+pub mod openrouter;
+pub mod speech;
 
 use std::fmt;
 use std::sync::Arc;
@@ -200,7 +203,7 @@ pub trait ChunkSink: Send + Sync {
 }
 
 /// Non-secret per-provider settings, resolved by the service from `settings.json`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProviderConfig {
     pub model: Option<String>,
     pub base_url: Option<String>,
@@ -208,6 +211,8 @@ pub struct ProviderConfig {
     pub format: Option<String>,
     /// User-typed voice for `openai_compat`.
     pub voice: Option<String>,
+    /// `openai_compat`: `Some` when "Send speed" is enabled (value = fallback speed).
+    pub speed: Option<f32>,
 }
 
 /// Everything an adapter may need for one call. The key is read from the keychain
@@ -233,6 +238,20 @@ pub trait TtsProvider: Send + Sync {
     /// A voice id that is known to exist. Used by connection tests when the active voice
     /// belongs to a different provider, so a test never fails on a stale selection.
     fn default_voice(&self) -> &str;
+
+    /// The voice a connection test or provider switch should use when the active voice
+    /// belongs elsewhere. Defaults to [`TtsProvider::default_voice`]; providers whose
+    /// "default" depends on settings (a pinned model's first voice, the typed voice of
+    /// an OpenAI-compatible server) override it.
+    fn preferred_voice(&self, _cfg: &ProviderConfig) -> String {
+        self.default_voice().to_string()
+    }
+
+    /// Whether a key may be stored for this provider. True whenever `needs_key`; an
+    /// adapter whose key is optional (OpenAI-compatible) also accepts one.
+    fn accepts_key(&self) -> bool {
+        self.descriptor().needs_key
+    }
 
     /// Models the UI may offer. Empty = the provider has no model choice (Edge).
     fn models(&self) -> Vec<ModelOption> {
@@ -264,20 +283,63 @@ pub trait TtsProvider: Send + Sync {
 /// All compiled-in adapters. Building it is cheap — no network, no keychain.
 pub struct ProviderRegistry {
     providers: Vec<Arc<dyn TtsProvider>>,
+    /// Discovery cache shared by the OpenRouter adapter and the service. `None` for
+    /// registries built from test adapters.
+    openrouter_cache: Option<openrouter::SharedOpenRouterCache>,
 }
 
 impl ProviderRegistry {
-    pub fn new() -> Self {
+    /// `cache_dir` is `<app data>/cache`; OpenRouter's discovery cache lives there
+    /// (`docs/04` §5).
+    pub fn new(cache_dir: impl Into<std::path::PathBuf>) -> Self {
+        let openrouter_cache: openrouter::SharedOpenRouterCache =
+            Arc::new(openrouter::OpenRouterCacheStore::new(
+                cache_dir.into().join(openrouter::discovery::CACHE_FILE),
+            ));
+        Self::with_openrouter_cache(openrouter_cache)
+    }
+
+    /// Same adapters, but discovery talks to `base_url` instead of OpenRouter — lets
+    /// service tests exercise refresh/stale paths against a loopback server.
+    #[cfg(test)]
+    pub fn new_with_openrouter_base(
+        cache_dir: impl Into<std::path::PathBuf>,
+        base_url: &str,
+    ) -> Self {
+        let openrouter_cache: openrouter::SharedOpenRouterCache =
+            Arc::new(openrouter::OpenRouterCacheStore::with_base_url(
+                cache_dir.into().join(openrouter::discovery::CACHE_FILE),
+                base_url,
+            ));
+        Self::with_openrouter_cache(openrouter_cache)
+    }
+
+    fn with_openrouter_cache(openrouter_cache: openrouter::SharedOpenRouterCache) -> Self {
         let providers: Vec<Arc<dyn TtsProvider>> = vec![
             Arc::new(edge::EdgeProvider::new()),
             Arc::new(gemini::GeminiProvider::new()),
+            Arc::new(openrouter::OpenRouterProvider::new(Arc::clone(
+                &openrouter_cache,
+            ))),
+            Arc::new(openai_compat::OpenAiCompatProvider::new()),
         ];
-        Self { providers }
+        Self {
+            providers,
+            openrouter_cache: Some(openrouter_cache),
+        }
     }
 
     /// Build a registry from explicit adapters (tests, and later a plugin loader).
     pub fn from_providers(providers: Vec<Arc<dyn TtsProvider>>) -> Self {
-        Self { providers }
+        Self {
+            providers,
+            openrouter_cache: None,
+        }
+    }
+
+    /// The OpenRouter discovery cache, when this registry has the real adapters.
+    pub fn openrouter_cache(&self) -> Option<&openrouter::SharedOpenRouterCache> {
+        self.openrouter_cache.as_ref()
     }
 
     pub fn all(&self) -> &[Arc<dyn TtsProvider>] {
@@ -296,12 +358,6 @@ impl ProviderRegistry {
             .iter()
             .map(|provider| provider.descriptor())
             .collect()
-    }
-}
-
-impl Default for ProviderRegistry {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -328,10 +384,10 @@ mod tests {
     }
 
     #[test]
-    fn registry_exposes_the_p2_providers() {
-        let registry = ProviderRegistry::new();
+    fn registry_exposes_the_p2_and_p4_providers_in_order() {
+        let registry = ProviderRegistry::new(std::env::temp_dir().join("gotts-registry-test"));
         let ids: Vec<String> = registry.descriptors().into_iter().map(|d| d.id).collect();
-        assert_eq!(ids, ["edge", "gemini"]);
+        assert_eq!(ids, ["edge", "gemini", "openrouter", "openai_compat"]);
 
         let edge_adapter = registry.get("edge").unwrap();
         assert!(!edge_adapter.voices_are_bundled());
@@ -359,7 +415,31 @@ mod tests {
         assert!(!gemini.caps.speed);
         assert_eq!(gemini.caps.max_chars, 4000);
 
-        assert!(registry.get("openrouter").is_none(), "P4, not P2");
+        let openrouter = registry.get("openrouter").unwrap();
+        assert!(
+            !openrouter.voices_are_bundled(),
+            "the pinned model's voices live in the discovery cache"
+        );
+        assert_eq!(openrouter.voices_ttl_ms(), crate::cache::TTL_24H_MS);
+        assert!(openrouter.accepts_key());
+        assert_eq!(
+            openrouter.preferred_voice(&ProviderConfig::default()),
+            "",
+            "no static default voice — it depends on the pinned model"
+        );
+
+        let compat = registry.get("openai_compat").unwrap();
+        assert!(
+            compat.voices_are_bundled(),
+            "a single configured voice is never cached"
+        );
+        assert!(
+            compat.accepts_key(),
+            "the key is optional but may still be stored"
+        );
+        assert!(!compat.descriptor().needs_key);
+        assert_eq!(compat.default_voice(), "alloy");
+        assert!(registry.openrouter_cache().is_some());
     }
 
     #[test]
