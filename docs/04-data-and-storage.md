@@ -41,7 +41,7 @@ app_data_dir/
 - Opened at startup; `PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;`.
 - One connection behind `Mutex<Connection>`; all calls from async code via `spawn_blocking`.
 - Schema version = `PRAGMA user_version`. Migration steps = `const MIGRATIONS: &[&str]` applied in a transaction: for `v` in `user_version..MIGRATIONS.len()` execute `MIGRATIONS[v]`, set `user_version = v+1`. Before migrating an existing DB (user_version > 0 and < target), copy `gotts.db` → `gotts.db.bak-v<old>`.
-- FTS5 is compiled in via `rusqlite` feature `bundled-full` (or `bundled` + FTS5 is default in bundled since 3.9 — confirm feature at P1; `bundled-full` is the safe choice).
+- FTS5 is compiled in via `rusqlite` feature **`bundled`** — verified in P1 (`rusqlite 0.44` / `libsqlite3-sys 0.41`): the `trigram` tokenizer works for Latin substrings and 3-char CJK substrings. `bundled-full` is not needed.
 
 ### Schema v1 (initial)
 
@@ -108,7 +108,7 @@ Notes:
 - **FTS tokenizer = `trigram`**: works for CJK and substring queries (min 3 chars for trigram match). Queries shorter than 3 chars → fallback `title LIKE '%' || ?1 || '%'` (bounded), documented in `05` §12.
 - `clips_au` uses `UPDATE OF title, text` so renaming only touches FTS when text-relevant fields change.
 - Deleting a clip: `DELETE FROM clips WHERE id=?` (FTS cleaned by trigger) + remove file. "Clear all": delete rows, then remove files under `clips/` (best-effort; orphan files swept).
-- `presets.is_builtin` rows are seeded once (only when `presets` is empty) — `News host · 1.5×`, `Calm narrator`, `Podcast` (copy in `01-product-ux.md` §3.2).
+- `presets.is_builtin` rows are seeded **only when the schema is created** (the 0 → 1 migration): `News host · 1.5×`, `Calm narrator`, `Podcast` (copy in `01-product-ux.md` §3.2). Never re-seeded on open — a user who deletes every preset keeps them deleted.
 - Missing-file resilience: `list_clips` returns `missing: bool` computed via `fs::metadata(rel_path).is_err()`; UI shows a dim `file missing` chip and Disable play. Never auto-delete the row.
 
 ### `ClipQuery` → SQL

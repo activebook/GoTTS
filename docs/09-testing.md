@@ -74,7 +74,7 @@ A `FakeProvider` (in `tests/support/`) implements `TtsProvider` with scripted be
 9. **Startup cleanup**: stale `.part` in `cache/tmp` older than 24 h removed.
 10. **Limits**: text > 50 000 → `E_TEXT_TOO_LONG`; empty → `E_EMPTY_TEXT`.
 
-Store tests: insert/list pagination (60 rows, limit 50 → 50 + nextOffset), FTS search (English word, CJK 3 chars, substring), rename updates FTS, delete removes row + FTS, presets CRUD + seed-once, migrations idempotent (open twice → user_version unchanged), v1-import idempotency (run twice → same count, `legacy_import` rows).
+Store tests: insert/list pagination (60 rows, limit 50 → 50 + nextOffset), FTS search (English word, CJK 3 chars, substring), rename updates FTS, delete removes row + FTS, presets CRUD + seed-on-schema-create (never re-seeded on reopen), migrations idempotent (open twice → user_version unchanged), v1-import idempotency (run twice → same count, `legacy_import` rows).
 
 ---
 

@@ -152,6 +152,7 @@ Tabs (vertical mini-nav on the left of the right pane, 150 px): `General`, `Prov
     | `E_EMPTY_TEXT` | (never shown — button disabled) | — |
     | `E_BUSY` | `Another clip is still generating.` | — |
     | `E_IO` | `Couldn't save the clip to disk.` | `Reveal data folder` |
+    | `E_IO` (non-clip local failure: data dir, task join, opener) | `Something went wrong on this computer.` | `Reveal data folder` |
   - Dismiss on new generate attempt.
 - **Toasts** (bottom-center of right pane, 4 s): `Copied`, `Deleted`, `Cleared — Undo`, `Loaded notes.md`, `Clip saved`.
 - **Destructive confirmations**: use the native dialog (`@tauri-apps/plugin-dialog` `ask`) only for `Clear all clips`.

@@ -2,7 +2,7 @@
 
 GoTTS is a lightweight desktop text-to-speech app: **Tauri 2 + Rust core + Svelte 5**, ships **keyless Microsoft Edge TTS** out of the box and BYOK providers (Google Gemini, OpenRouter free-model discovery, others). It is a full rewrite of the Electron app **GVoice**.
 
-> **Status (2026-12-24):** P0 (documentation) is done. **No v2 code exists yet.** The `v2` branch still contains the old v1 Electron files, to be deleted in P1 (`docs/08-roadmap.md`). Next task is P1.
+> **Status (2026-12-24):** P0 (documentation) and P1 (skeleton) are done on `v2` — the app builds, launches and shows the shell; v1 files are gone from `v2`. Next task is P2 (`docs/08-roadmap.md`).
 
 ---
 
@@ -16,7 +16,7 @@ GoTTS is a lightweight desktop text-to-speech app: **Tauri 2 + Rust core + Svelt
 
 - Remotes: `origin` = `https://github.com/activebook/GoTTS.git` (renamed from GVoice; GitHub still shows it as a fork of `activebook/KokoroVoice` — ignore). No `upstream` remote.
 - Never commit: `.workbuddy/`, `target/`, `dist/`, `node_modules/`, `.env*`, `src-tauri/gen/*` (except `gen/schemas/`).
-- **Never name a doc `design.md`** — `.gitignore` has a `design.md` line (leftover from v1). UI mockups live in `docs/design/*.png`.
+- **Never name a doc `design.md`** — the v1 `.gitignore` line for it was removed in P1, so such a file would be committed by accident. Docs are `docs/NN-*.md`; UI mockups live in `docs/design/*.png`.
 - Old repo history contains a plaintext GitHub PAT in v1 `build/.env` — never copy secrets from v1 files into anything.
 - Commit style: imperative summary scoped (`docs: …`, `feat(core): …`, `chore: …`), one logical change per commit.
 
@@ -67,7 +67,7 @@ GoTTS is a lightweight desktop text-to-speech app: **Tauri 2 + Rust core + Svelt
 **Frontend**
 - Svelte 5 runes (`$state`, `$derived`, `$props`, `.svelte.ts` stores) — not Svelte 4 syntax.
 - TypeScript strict, no `any`; IPC types come from generated `src/lib/api/bindings.ts` (`pnpm bindings`) — never hand-edit, never invent command names.
-- Tailwind 4 utilities + the CSS variable tokens from `01 §7`. No component library, no router, no state library, no icon library.
+- Tailwind 4 utilities + the CSS variable tokens from `01 §8`. No component library, no router, no state library, no icon library.
 - No new npm/cargo dependency without an ADR entry in `06-decisions.md`.
 
 **Rust**
@@ -94,10 +94,20 @@ GoTTS is a lightweight desktop text-to-speech app: **Tauri 2 + Rust core + Svelt
 8. **Version single source = `src-tauri/Cargo.toml`**; `package.json` mirrors it; `tauri.conf.json` has **no** `version` field; `scripts/bump-version.sh X.Y.Z` is the only way to bump. First release = `2.0.0`.
 9. **macOS asset URLs**: clip audio plays via `convertFileSrc(path)` → CSP must allow `asset: http://asset.localhost`, assetProtocol scope `$APPDATA/clips/**`; clip paths stay in Rust (commands return `assetUrl`, not raw paths). `WKWebView` ≠ Chromium: no exotic web APIs; test audio in it.
 10. **CI builds universal** (`--target universal-apple-darwin`; the dev machine is Intel x86_64, `macos-latest` is arm64). No signing/notarization.
-11. **`settings.json` has no secrets, no window geometry** (window-state plugin owns geometry). Keychain = `keyring` v3.
+11. **`settings.json` has no secrets, no window geometry** (window-state plugin owns geometry). Keychain = `keyring` 4.x — note that 4.2 dropped the `apple-native`/`windows-native`/`sync-secret-service` features docs used to assume; verify the API in P2 before writing the secrets module.
 12. **v1 legacy filenames**: `^(\d{6})-(\d{6})_(.+)\.wav$` → `YYMMDD-HHMMSS` local time; old model ids map per `04 §6`.
-13. `tauri-specta` bindings are generated: change a command signature → run `pnpm bindings` → commit `bindings.ts`.
+13. `tauri-specta` bindings are generated: change a command signature → run `pnpm bindings` → commit `bindings.ts`. CI fails on a stale file.
 14. Never edit `v1` branch or copy v1 files (`src/*.ts`, `forge.config.js`, …) into v2.
+15. **Toolchain is pinned in `rust-toolchain.toml` (1.100.1)** and `rustup` installs it on the first `cargo` call inside the repo — the machine's default toolchain is untouched. MSRV is `1.95` because `specta 2.0.0-rc.29` declares it (`tauri 2.13` needs 1.92). Do not "helpfully" downgrade deps to fit an older rustc.
+16. **`tauri-specta` has no stable 2.x** — we pin `2.0.0-rc.30` with `specta =2.0.0-rc.29` + `specta-typescript =0.0.16`. In rc.30 commands need only `#[tauri::command]` (no `#[specta::specta]`), `mount_events` returns `Result`, and we use `ErrorHandlingMode::Result`. Expect churn on the next rc; re-read the crate source before upgrading.
+17. **specta refuses to export `i64`/`u64`** (BigInt-style) — `pnpm bindings` fails. Annotate such fields with `#[specta(type = f64)]` / `#[specta(type = Option<f64>)]` and keep every one of them below 2^53 (unix ms, byte counts, durations are fine). Use `String` if a value can ever exceed that.
+18. **Generated types come in pairs** (`Settings_Serialize` / `Settings_Deserialize`) because the structs use `#[serde(default)]`. Reads use `*_Serialize`, writes use `*_Deserialize`; `src/lib/api/client.ts` re-exports the right ones — import from there, not from `bindings.ts`.
+19. **Frontend toolchain traps (verified):** TypeScript 7 breaks `svelte-check` (`.svelte` not recognised) → stay on `typescript 6.0.3`; a standalone `tsc --noEmit` cannot resolve `.svelte` imports, so `pnpm check` runs **only** `svelte-check`; Vite 8 has no esbuild → `build.minify: 'oxc'`.
+20. **rusqlite `bundled` already includes FTS5 with the `trigram` tokenizer** (verified in P1 tests) — `bundled-full` is not needed. Built-in presets are seeded **only when the schema is created**, never on every open, so a user who deletes them keeps them deleted.
+21. **Capabilities are minimal by design:** `core:default` + `core:window:allow-start-dragging`. Add a plugin permission only in the phase where the webview actually calls that plugin (dialog `ask` in P3). Rust-side plugin calls need no permission.
+22. `pnpm lint` is Prettier over `src/**` and root configs; `src/lib/api/bindings.ts` is prettier-ignored (generated). Run `pnpm format` before committing UI code.
+23. Network flakiness seen on 2026-12-24: crates.io `/api/v1/crates/<n>/<v>/download` and `static.rust-lang.org` intermittently fail TLS. Retry; for crates use `https://static.crates.io/crates/<name>/<name>-<ver>.crate`.
+24. **`src-tauri` must have exactly one binary.** `tauri build` copies *every* bin of the app package into the bundle, but for `--target universal-apple-darwin` it lipo's only the main one → bundling dies with `Failed to copy binary from .../export_bindings`. `mainBinaryName` does not help. Dev tools live in `src-tauri/examples/` (`pnpm bindings` = `cargo run -p gotts --example export_bindings`); never create `src-tauri/src/bin/`.
 
 ---
 
@@ -106,7 +116,7 @@ GoTTS is a lightweight desktop text-to-speech app: **Tauri 2 + Rust core + Svelt
 1. Read `08-roadmap.md` for the current phase; pick a task, don't skip exit criteria.
 2. Read the relevant docs (§2). If the task contradicts an ADR, stop and raise it — don't silently diverge.
 3. Implement in `crates/gotts-core` first (pure, testable) → unit/fixture tests (`09-testing.md`) → `src-tauri` command/event wiring → `pnpm bindings` → Svelte UI.
-4. Verify: `cargo test -p gotts-core`, `cargo clippy --workspace --all-targets -- -D warnings`, `pnpm check`, and for UI changes `pnpm tauri dev` manual check of the affected `09 §6` items.
+4. Verify: `cargo test -p gotts-core`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `pnpm check`, `pnpm lint`, and for UI changes `pnpm tauri dev` manual check of the affected `09 §6` items.
 5. Update docs in the same change: at minimum the `docs/` file describing the changed behaviour; provider API changes → `03` matrix/fixtures; decisions → new ADR.
 6. Commit on `v2` with a scoped message. Never push `v1`/`main`.
 
@@ -120,9 +130,12 @@ GoTTS is a lightweight desktop text-to-speech app: **Tauri 2 + Rust core + Svelt
 pnpm install
 pnpm tauri dev                     # run app in dev
 pnpm bindings                      # regenerate src/lib/api/bindings.ts
-pnpm check                         # svelte-check + tsc
+pnpm check                         # svelte-check (covers .ts + .svelte; no separate tsc)
+pnpm lint                          # prettier --check
+pnpm format                        # prettier --write
 cargo test -p gotts-core           # fast, no network
 cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check
 pnpm tauri build --target universal-apple-darwin
 scripts/bump-version.sh X.Y.Z
 GOTTS_DATA_DIR=/tmp/gotts-dev pnpm tauri dev   # throwaway profile

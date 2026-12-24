@@ -1,87 +1,111 @@
-name: Build & Release (macOS)
+name: Release (macOS)
 
-# Best-practice model for this repo:
-#   - develop : DEV branch. Code is committed here and BUILT LOCALLY on the dev's Mac.
-#               CI does NOT run on develop -> saves GitHub Actions minutes / quotas.
-#   - main    : the ONLY branch CI cares about.
-#               * PR into main  -> build + smoke-test (artifact upload), NO publish (pre-release gate).
-#               * Push to main  (i.e. the merged develop->main PR) -> build + PUBLISH a GitHub Release.
-# The release version comes from package.json ("version"); bump it on develop before merging to main.
-# No code signing (per project decision) -> unsigned build; Gatekeeper will block it on other Macs.
+# Publishing model (docs/07-build-release.md §7):
+#   main  = releases only. A push to main builds the universal app and publishes a
+#           GitHub Release tagged v<version>, where <version> is read from
+#           src-tauri/Cargo.toml (the single source of truth, ADR-020).
+#   v2    = the rewrite branch; CI runs there, this workflow does not.
+# Re-runs are idempotent: if the tag already exists on the remote, nothing is published.
+# Unsigned build (ADR-018) — no signing secrets are used.
 
 on:
   push:
-    branches: ["main"]
-  pull_request:
-    branches: ["main"]
+    branches: [main]
   workflow_dispatch:
 
-# Needed so the workflow can create GitHub Releases.
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-main
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build macOS app
+  release:
+    name: Build & publish universal DMG
     runs-on: macos-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Install pinned Rust toolchain
+        run: |
+          cargo --version
+          rustup target list --installed | grep -qx aarch64-apple-darwin
+          rustup target list --installed | grep -qx x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
 
-      # package-lock.json MUST be committed (it is, after the earlier .gitignore fix)
-      # so that `npm ci` gives reproducible builds.
-      - name: Install dependencies
-        run: npm ci
+      - run: pnpm install --frozen-lockfile
 
-      - name: Build CSS
-        run: npm run build:css
-
-      - name: Compile TypeScript
-        run: npx tsc
-
-      # Build UNSIGNED. CSC_IDENTITY_AUTO_DISCOVERY=false stops electron-builder from scanning
-      # the runner keychain for a Developer ID (none exists) and from treating an empty CSC_LINK
-      # as a certificate path. `--publish never` stops electron-builder's own GitHub publisher
-      # (it would fail looking for GH_TOKEN); the release + upload is done in the step below.
-      - name: Build distributable (dmg + zip, unsigned)
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npm run build:mac -- --publish never
-
-      # Every run yields a downloadable artifact (so any commit/PR produces a build to inspect).
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: GVoice-mac-${{ github.sha }}
-          path: |
-            dist/*.app
-            dist/*.dmg
-            dist/*.zip
-          if-no-files-found: warn
-
-      # Publish ONLY when this run is for the main branch (i.e. a develop->main PR was merged).
-      # Version is read from package.json so the release tag stays in sync with the app version.
-      # If that version was already released, skip (avoids a duplicate-release error).
-      - name: Publish GitHub Release (main only)
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Read version (src-tauri/Cargo.toml) and verify package.json mirrors it
+        id: version
         run: |
-          VERSION=$(node -p "require('./package.json').version")
-          TAG="v$VERSION"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists - skipping publish."
+          VERSION="$(node -e '
+            const fs = require("fs");
+            const cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
+            const match = cargo.match(/^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m);
+            if (!match) { console.error("no [package] version in src-tauri/Cargo.toml"); process.exit(1); }
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+            if (pkg !== match[1]) {
+              console.error(`version mismatch: Cargo.toml ${match[1]} vs package.json ${pkg}`);
+              process.exit(1);
+            }
+            process.stdout.write(match[1]);
+          ')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Releasing GoTTS $VERSION"
+
+      - name: Skip if the tag already exists
+        id: tag
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/v${{ steps.version.outputs.version }}" > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::v${{ steps.version.outputs.version }} is already published — nothing to do."
           else
-            gh release create "$TAG" dist/*.dmg dist/*.zip \
-              --title "$TAG" --generate-notes
+            echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Universal release build
+        if: steps.tag.outputs.exists != 'true'
+        run: pnpm tauri build --target universal-apple-darwin
+
+      - name: Tag and publish
+        if: steps.tag.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "v$VERSION"
+          git push origin "v$VERSION"
+
+          DMG="$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)"
+          cat > release-notes.md <<'NOTES'
+          ## Install (unsigned build)
+
+          macOS: open the DMG, drag GoTTS to Applications, then right-click → Open
+          (or run `xattr -dr com.apple.quarantine /Applications/GoTTS.app`).
+
+          The build is not signed or notarized (ADR-018), so Gatekeeper asks once.
+          NOTES
+
+          gh release create "v$VERSION" "$DMG" \
+            --target "$GITHUB_SHA" \
+            --title "GoTTS $VERSION" \
+            --notes-file release-notes.md \
+            --generate-notes

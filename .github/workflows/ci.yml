@@ -1,0 +1,126 @@
+name: CI
+
+# Runs on pull requests (any base branch) and on pushes to the rewrite branch.
+# Doc-only changes are filtered out: they cannot break the build.
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'svelte.config.js'
+      - 'tsconfig.json'
+      - '.prettierrc.json'
+      - '.prettierignore'
+      - '.github/workflows/ci.yml'
+  push:
+    branches: [v2]
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'svelte.config.js'
+      - 'tsconfig.json'
+      - '.prettierrc.json'
+      - '.prettierignore'
+      - '.github/workflows/ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS (universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # rust-toolchain.toml pins channel + components + targets; the first cargo call
+      # installs them. The greps fail loudly if a target is missing.
+      - name: Install pinned Rust toolchain
+        run: |
+          cargo --version
+          rustc --version
+          rustup target list --installed | grep -qx aarch64-apple-darwin
+          rustup target list --installed | grep -qx x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Frontend types (svelte-check)
+        run: pnpm check
+
+      - name: Frontend formatting
+        run: pnpm lint
+
+      - name: Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Rust lints
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Core tests (fixtures only, no network)
+        run: cargo test -p gotts-core
+
+      - name: Generated bindings are up to date
+        run: |
+          pnpm bindings
+          git diff --exit-code src/lib/api/bindings.ts
+
+      - name: Universal release build
+        run: pnpm tauri build --target universal-apple-darwin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gotts-universal-dmg
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          retention-days: 7
+          if-no-files-found: error
+
+      # Budgets are warnings, not gates (docs/07-build-release.md §9).
+      - name: Bundle size report
+        run: |
+          APP="target/universal-apple-darwin/release/bundle/macos/GoTTS.app"
+          DMG="$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)"
+          APP_MB="$(du -sm "$APP" | cut -f1)"
+          DMG_MB="$(du -sm "$DMG" | cut -f1)"
+          {
+            echo "### Bundle sizes"
+            echo ""
+            echo "| Artifact | Size | Budget |"
+            echo "|---|---|---|"
+            echo "| \`GoTTS.app\` | ${APP_MB} MB | ≤ 60 MB |"
+            echo "| DMG | ${DMG_MB} MB | ≤ 25 MB |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$APP_MB" -le 60 ] || echo "::warning::GoTTS.app is ${APP_MB} MB (budget 60 MB)"
+          [ "$DMG_MB" -le 25 ] || echo "::warning::DMG is ${DMG_MB} MB (budget 25 MB)"

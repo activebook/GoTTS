@@ -1,153 +1,43 @@
-# GVoice
+# GoTTS
 
-GVoice is a lightweight, desktop Text-to-Speech (TTS) application powered by Google AI's Gemini TTS API. Convert your text to natural-sounding speech effortlessly with support for multiple voices, dark/light themes, and customizable speech styles.
+A lightweight desktop text-to-speech app — **Tauri 2 + Rust + Svelte 5**.
 
-## Features
+- **Microsoft Edge TTS works out of the box**: no account, no API key, no card.
+- Bring your own key for **Google Gemini TTS**, **OpenRouter** (auto-discovers the current top 5 free TTS models), Deepgram, ElevenLabs, Cartesia, Fish Audio, or any OpenAI-compatible `/audio/speech` endpoint.
+- Every clip is saved with its text, voice and provider, searchable and playable in the app.
 
-- **Google AI TTS Engine**: Leverages Google's Gemini 2.5 Flash and Pro models for high-quality voice synthesis
-- **Multiple Voices**: Choose from 30+ pre-built voices with different personalities and tones
-- **Dark/Light Mode**: Toggle between themes for comfortable usage in any environment
-- **Customizable Speech Styles**: Add custom prompts to control the speaking style and tone
-- **AI-Powered Filename Generation**: Automatically generates descriptive filenames using AI based on content
-- **Audio File Management**: Automatically saves generated audio files and  replay on selection
-- **Settings Management**: Configure API keys, TTS engines, and preferences with persistent storage
-- **Clipboard Integration**: Paste text directly from clipboard for quick input
-- **Proxy Support**: Automatic detection and configuration of system proxies (HTTP, HTTPS, SOCKS)
-- **Clear Audio Files**: Bulk delete all generated audio files with confirmation
-- **Default Voice Memory**: Remembers your preferred voice selection across sessions
+> **Status: v2 is under construction.** The rewrite lives on the `v2` branch; the frozen Electron v1 (GVoice) is preserved on the `v1` branch and in the `v1.0.9` release.
+> Design, architecture, algorithms and decisions are documented in [`docs/`](docs/00-overview.md); the rules for contributors and agents are in [`AGENTS.md`](AGENTS.md).
 
-## Screenshots
+## Documentation
 
-### Light Mode
-![Light Mode Screenshot](screenshots/lightmode.jpg)
+| Doc | Contents |
+|---|---|
+| [`docs/00-overview.md`](docs/00-overview.md) | Product scope, provider matrix, glossary, doc map |
+| [`docs/01-product-ux.md`](docs/01-product-ux.md) | UI/UX spec, design tokens, keyboard map |
+| [`docs/02-architecture.md`](docs/02-architecture.md) | Modules, IPC contract, job state machine, security |
+| [`docs/03-providers.md`](docs/03-providers.md) | Capability model + per-provider API specs |
+| [`docs/04-data-and-storage.md`](docs/04-data-and-storage.md) | Paths, SQLite schema, settings, keychain, v1 migration |
+| [`docs/05-algorithms.md`](docs/05-algorithms.md) | Chunking, audio assembly, peaks, retry, top-5 discovery |
+| [`docs/06-decisions.md`](docs/06-decisions.md) | ADRs — what we do, what we don't, and why |
+| [`docs/07-build-release.md`](docs/07-build-release.md) | Toolchain, CI, release, troubleshooting |
+| [`docs/08-roadmap.md`](docs/08-roadmap.md) | Phases P1–P6 with exit criteria |
+| [`docs/09-testing.md`](docs/09-testing.md) | Fixtures, unit matrix, manual QA checklist |
 
-### Dark Mode
-![Dark Mode Screenshot](screenshots/darkmode.jpg)
-
-### Settings
-![Settings Screenshot](screenshots/settings.jpg)
-
-### Audio List
-![Audio List Screenshot](screenshots/list.jpg)
-
-## Installation
-
-### Prerequisites
-- Node.js (v16 or higher)
-- npm or yarn
-- Google AI API Key (from [Google AI Studio](https://makersuite.google.com/app/apikey))
-
-### Setup
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/activebook/GVoice.git
-   cd GVoice
-   ```
-
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-
-3. Build the CSS:
-   ```bash
-   npm run build:css
-   ```
-
-4. Start the application:
-   ```bash
-   npm start
-   ```
-
-### Building for Production
-- **macOS**: `npm run build:mac`
-- **Windows**: `npm run build:win`
-- **All platforms**: `npm run build`
-
-## Usage
-
-1. **First Time Setup**:
-   - Launch GVoice
-   - Click the settings icon (gear) in the top-right
-   - Enter your Google AI API key
-   - Optionally configure speech style and TTS engine
-   - Click "Save"
-
-2. **Convert Text to Speech**:
-   - Enter your text in the input field
-   - Select a voice from the dropdown
-   - Click "Convert to Speech"
-   - The audio will be generated and automatically played
-
-3. **Manage Audio Files**:
-   - Click the folder icon to open the audio files directory
-   - Use the list icon to browse and play previous generations
-
-4. **Theme Toggle**:
-   - Use the theme switch in the top-left to toggle between light and dark modes
-
-### Proxy Support
-GVoice automatically detects and configures system proxy settings for:
-- **HTTP Proxy**: Standard web proxy configuration
-- **HTTPS Proxy**: Secure web proxy configuration
-- **SOCKS Proxy**: SOCKS4/SOCKS5 proxy support
-
-Proxy settings are detected from:
-- Environment variables (`HTTP_PROXY`, `HTTPS_PROXY`)
-- System proxy configuration (Windows Registry, macOS scutil, Linux gsettings)
-
-## Filename Generation
-
-GVoice features intelligent filename generation that automatically creates descriptive names for your audio files based on their content.
+UI targets: [`docs/design/`](docs/design/) (main window, providers, voice picker).
 
 ## Development
 
-### Project Structure
-```
-GVoice/
-├── main.ts              # Electron main process
-├── preload.ts           # Preload script for secure API exposure
-├── src/
-│   ├── index.html       # Main UI
-│   ├── renderer.ts      # Frontend logic
-│   └── styles.css       # Tailwind CSS styles
-├── tts-service.ts       # TTS service handlers
-├── tts-worker.ts        # Google AI TTS integration
-├── config-reader.ts     # Configuration management
-├── utils.ts             # Utility functions
-├── config.yaml          # Voice and settings configuration
-├── package.json         # Dependencies and scripts
-└── assets/              # App icons and assets
-```
-
-## Directory Purposes:
-
-- `./`, `src/` - TypeScript source files
-- `lib/` - Compiled JavaScript (from TypeScript)
-- `dist/` - Packaged application (from Electron Builder)
-- `out/` - Published releases (from Electron Forge)
-
-
-### Development Commands
-- `npm run watch:css` - Watch CSS changes during development
-- `npm run package` - Package the app for distribution
-- `npm run make` - Create distributable packages
-
-### Release Process
-GVoice includes an automated release system (`build/release.sh`)
-
-Usage:
 ```bash
-# Dry run (simulate release)
-./build/release.sh --dryrun
-
-# Build only
-./build/release.sh --build
-
-# Full release
-./build/release.sh --release
+pnpm install
+pnpm tauri dev          # run the app
+pnpm check              # svelte-check + tsc
+cargo test -p gotts-core
+pnpm tauri build --target universal-apple-darwin
 ```
 
-## Author
+Full setup and release instructions: [`docs/07-build-release.md`](docs/07-build-release.md).
 
-**Charles Liu** - [activebook](https://github.com/activebook)
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).

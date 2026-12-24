@@ -60,56 +60,62 @@ Nothing JavaScript runs as a sidecar. **No Node/Python process at runtime.**
 
 ---
 
-## 3. Workspace layout (target)
+## 3. Workspace layout (as built in P1; entries marked `(P2+)` arrive later)
 
 ```
 GoTTS/
 ├─ AGENTS.md
 ├─ docs/                          # these documents + docs/design/*.png
 ├─ Cargo.toml                     # [workspace] members = ["crates/gotts-core", "src-tauri"]
-├─ rust-toolchain.toml            # channel = "stable"
+├─ Cargo.lock                     # committed — exact dependency versions
+├─ rust-toolchain.toml            # channel 1.100.1 + components + both Apple targets (ADR-031)
 ├─ crates/gotts-core/
 │  ├─ Cargo.toml
 │  └─ src/
-│     ├─ lib.rs                   # AppService facade re-exports
-│     ├─ error.rs                 # AppError, ProviderError, error codes
-│     ├─ models.rs                # DTOs: Clip, Voice, ProviderStatus, Settings, Preset, JobEvents
-│     ├─ providers/
-│     │  ├─ mod.rs                # TtsProvider, ProviderDescriptor, Caps, ChunkSink, ProviderContext, registry
-│     │  ├─ edge/ (mod.rs, protocol.rs, voices.rs)
-│     │  ├─ gemini/ (mod.rs, voices.rs)
-│     │  ├─ openrouter/ (mod.rs, free_models.rs)
-│     │  ├─ openai_compat/mod.rs
-│     │  └─ byok/ (deepgram.rs, elevenlabs.rs, cartesia.rs, fish.rs)
-│     ├─ engine/ (mod.rs, job.rs, chunk.rs, assemble.rs, retry.rs, pacer.rs)
-│     ├─ audio/ (wav.rs, pcm.rs, probe.rs, peaks.rs)
-│     ├─ text/ (normalize.rs, split.rs, title.rs)
-│     ├─ store/ (mod.rs, db.rs, migrations.rs, settings.rs, secrets.rs)
-│     ├─ migration/v1.rs
-│     └─ manifests/gemini_voices.json
-│  └─ tests/ (fixtures/, providers_parse.rs, chunking.rs, free_models.rs, migration.rs)
+│     ├─ lib.rs                   # module list, re-exports, now_ms()
+│     ├─ error.rs                 # AppError, ProviderError, ErrorCode, ErrorAction
+│     ├─ paths.rs                 # AppPaths (data-root layout)
+│     ├─ cache.rs                 # CacheEntry + JsonCache (atomic write, TTL helpers)
+│     ├─ settings.rs              # Settings / SettingsPatch / SettingsStore (settings.json)
+│     ├─ store/
+│     │  ├─ mod.rs
+│     │  ├─ db.rs                 # Db = Mutex<Connection>, WAL, open + migrate
+│     │  └─ migrations.rs         # MIGRATIONS (schema v1), backup, builtin-preset seed
+│     ├─ models.rs                # (P2) DTOs: Clip, Voice, ProviderStatus, Preset, JobEvents
+│     ├─ providers/ …             # (P2+) edge / gemini / openrouter / openai_compat / byok
+│     ├─ engine/ …                # (P2) job, chunk, assemble, retry, pacer
+│     ├─ audio/ …                 # (P2) wav, pcm, probe, peaks
+│     ├─ text/ …                  # (P2) normalize, split, title
+│     ├─ migration/v1.rs          # (P5) one-time GVoice import
+│     └─ manifests/gemini_voices.json  # (P2)
+│  └─ tests/ …                    # (P2+) fixtures + integration tests
 ├─ src-tauri/
-│  ├─ Cargo.toml
-│  ├─ tauri.conf.json
-│  ├─ build.rs
-│  ├─ capabilities/default.json
+│  ├─ Cargo.toml                  # package `gotts`; version = single source of truth (ADR-020)
+│  ├─ tauri.conf.json  build.rs
+│  ├─ capabilities/default.json   # core:default + window drag only (ADR-034)
 │  ├─ icons/ (32x32.png, 128x128.png, 128x128@2x.png, icon.icns, icon.ico)
-│  └─ src/ (main.rs, lib.rs, commands.rs, events.rs, state.rs, menu.rs)
+│  ├─ examples/export_bindings.rs # `pnpm bindings` — dev tool, deliberately NOT a bin (ADR-035)
+│  └─ src/
+│     ├─ main.rs                  # calls gotts_lib::run()
+│     ├─ lib.rs                   # specta_builder(), run(), data root, logging, state
+│     ├─ state.rs                 # AppState { paths, db, settings }
+│     └─ commands/ (mod.rs, app.rs, settings.rs, library.rs)
 ├─ src/
 │  ├─ main.ts  App.svelte  app.css
-│  ├─ views/ (MainView.svelte, SettingsView.svelte, ProvidersView.svelte)
+│  ├─ views/ (MainView.svelte)    # SettingsView / ProvidersView arrive in P3
 │  ├─ lib/
-│  │  ├─ api/bindings.ts          # tauri-specta output (generated, committed)
-│  │  ├─ components/ (VoicePill, VoicePicker, PresetChips, Composer, GenerateButton, ProgressBar,
-│  │  │                PlayerBar, Waveform, ClipRow, LibraryRail, FilterChips, ProviderCard,
-│  │  │                FreeModelsPanel, KeyField, StatusDot, Banner, Toast, Popover, ShortcutHint)
-│  │  ├─ stores/ (settings.svelte.ts, library.svelte.ts, job.svelte.ts, voices.svelte.ts)
+│  │  ├─ api/bindings.ts          # tauri-specta output (generated, committed, prettier-ignored)
+│  │  ├─ api/client.ts            # typed wrappers + ApiError — import from here, not bindings.ts
+│  │  ├─ components/ (LibraryRail, Composer, PlayerBar, …)   # P2/P3 add the rest
+│  │  ├─ stores/ …                # (P2+) settings / library / job / voices runes stores
 │  │  ├─ i18n/en.ts
-│  │  └─ format.ts
-│  └─ assets/
-├─ scripts/ (bump-version.sh, probe_edge.sh, probe_gemini.sh, probe_openrouter.sh)
+│  │  ├─ format.ts
+│  │  └─ theme.ts
+├─ scripts/ (bump-version.sh)
+├─ assets/icon-source.png         # source image for `pnpm tauri icon`
 ├─ package.json  pnpm-lock.yaml  vite.config.ts  svelte.config.js  tsconfig.json
-└─ .github/workflows/release.yml
+├─ .prettierrc.json  .prettierignore
+└─ .github/workflows/ (ci.yml, release.yml, jekyll-gh-pages.yml)
 ```
 
 ---
@@ -246,9 +252,9 @@ DTOs derive `serde::{Serialize, Deserialize}` with `#[serde(rename_all = "camelC
 
 | Command | Args | Returns | Notes |
 |---|---|---|---|
-| `app_info` | — | `AppInfo { version, dataDir, clipsDir, platform }` | used by About |
+| `app_info` | — | `AppInfo { version, dataDir, clipsDir, platform, dbSchema }` | About panel + rail footer; `dbSchema` = `PRAGMA user_version` |
 | `get_settings` | — | `Settings` | |
-| `update_settings` | `patch: SettingsPatch` | `Settings` | partial merge; theme, proxy, autoplay, cleanMarkdown, activeVoice, defaultStyle, provider models |
+| `update_settings` | `patch: SettingsPatch` | `Settings` | partial merge; `theme`, `autoPlay`, `cleanMarkdown`, `activeVoice`, `style`, `proxy`, `providers` (whole blocks for the last two) |
 | `list_providers` | — | `Vec<ProviderStatus>` | descriptor + `hasKey`, `testedOk`, `selectedModel`, `voicesCached` |
 | `set_provider_key` | `provider: string, key: string` | `ProviderStatus` | writes keychain; runs no network |
 | `clear_provider_key` | `provider: string` | `ProviderStatus` | deletes from keychain |
@@ -341,8 +347,7 @@ Rust: `thiserror` enums `ProviderError` (adapter-level) and `AppError` (user-lev
 
 ## 9. Security model
 
-- Tauri 2 capabilities — `capabilities/default.json` grants only what's used (canonical file in `07 §4`):
-  `core:default`, `core:window:allow-start-dragging`, `opener:allow-reveal-item-in-dir` (scoped to `$APPDATA/clips/**` only), `dialog:allow-save`, `clipboard-manager:allow-write-text`, `clipboard-manager:allow-read-text`, `log:default`, `window-state:default`.
+- Tauri 2 capabilities — `capabilities/default.json` grants only what the webview actually calls (canonical file in `07 §4`): **`core:default` + `core:window:allow-start-dragging`** (ADR-034). Opener / dialog / clipboard / log / window-state are invoked from Rust, which needs no permission; `dialog:allow-ask` is added in P3 for "Clear all clips".
   No `shell`, no `fs` plugin from JS, no `http` plugin from JS. Reveal / open-folder go through Rust commands that validate the path is inside `clips_dir`.
 - **CSP** in `tauri.conf.json` → `app.security.csp`:
   `default-src 'self'; img-src 'self' asset: http://asset.localhost data:; media-src 'self' asset: http://asset.localhost blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost; font-src 'self' data:`
@@ -371,16 +376,17 @@ Rust: `thiserror` enums `ProviderError` (adapter-level) and `AppError` (user-lev
       "label": "main", "title": "GoTTS",
       "width": 1100, "height": 720, "minWidth": 960, "minHeight": 640,
       "titleBarStyle": "Overlay", "hiddenTitle": true,   // macOS; ignored on Windows
+      "trafficLightPosition": { "x": 18, "y": 26 },
       "resizable": true, "center": true
     }],
     "security": { "csp": "…", "assetProtocol": { "enable": true, "scope": ["$APPDATA/clips/**"] } }
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg", "nsis"],
+    "targets": ["app", "dmg"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "category": "public.app-category.productivity",
-    "macOS": { "minimumSystemVersion": "13.0" }
+    "category": "Productivity",
+    "macOS": { "minimumSystemVersion": "11.0" }
   }
 }
 ```

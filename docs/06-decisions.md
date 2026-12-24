@@ -201,6 +201,43 @@ Format: `ADR-NNN — title` · Status: `accepted` / `superseded by ADR-…` · D
 - **Decision:** `{#each}` keyed by `clip.id`; 50 per page; `Load more` button + infinite-scroll sentinel (IntersectionObserver) when list height grows. When rows > 300, render only visible window (simple slice virtualization, no dependency) — only if perf test fails.
 - **Rejected:** `svelte-virtual-list`/TanStack Virtual dependency up-front; loading all rows at once.
 
+### ADR-031 — Toolchain pinned in `rust-toolchain.toml` (1.100.1); MSRV 1.95
+**Status:** accepted · 2026-12-24
+- **Context:** `specta 2.0.0-rc.29` (pulled in by `tauri-specta 2.0.0-rc.30` and by `tauri 2.13`'s `specta` feature) declares `rust-version = "1.95"`; the dev machine's default stable was 1.93. `tauri 2.13.1` itself needs 1.92.
+- **Decision:** repo-local `rust-toolchain.toml` pins channel `1.100.1` + components (rustfmt, clippy) + both Apple targets. `workspace.package.rust-version = "1.95"` records the floor. rustup installs the pinned toolchain on the first `cargo` call inside the repo — the machine's default toolchain is never changed.
+- **Rejected:** downgrading to `tauri-specta rc.29` + `tauri 2.12` (older typed-IPC API: every command needs `#[specta::specta]`, and `tauri 2.13`'s specta impls do not compile against `specta rc.28`); bumping the machine's global default toolchain (touches unrelated projects); `--ignore-rust-version` (breaks the moment a crate uses a newer feature).
+- **Consequences:** CI and local builds use the same compiler; a fresh clone needs network once for `rustup toolchain install`.
+
+### ADR-032 — Typed IPC: `ErrorHandlingMode::Result` + wide integers as `number`
+**Status:** accepted · 2026-12-24
+- **Context:** tauri-specta can throw (`Throw`) or return a discriminated result (`Result`). Specta also refuses to export `i64`/`u64` because JSON numbers lose precision past 2^53.
+- **Decision:** `Result` mode — every command resolves to `{ status: "ok", data }` or `{ status: "error", error }`, so the frontend receives the typed `AppError`; `src/lib/api/client.ts` unwraps that into an `ApiError`. Wide integers that cross IPC are annotated `#[specta(type = f64)]` / `#[specta(type = Option<f64>)]` and must stay below 2^53 — today: unix-ms timestamps and `retryAfterMs`. Anything that could exceed 2^53 must be a `String`.
+- **Rejected:** `Throw` mode (the error type vanishes from the bindings, so the UI would need hand-written error types); `Builder::dangerously_cast_bigints_to_number()` (blanket opt-out that silently accepts precision loss for fields added later); `specta_typescript::BigInt` (values arrive as JSON numbers, so `BigInt(value)` is not actually lossless).
+- **Consequences:** one unwrap layer in TS; `pnpm bindings` fails loudly when an unannotated wide integer reaches an exported type — which is the point.
+
+### ADR-033 — Accept `tauri-specta` 2.0.0-rc.30 (prerelease) for typed IPC
+**Status:** accepted · 2026-12-24 · revisit when a stable 2.x ships
+- **Context:** there is no stable `tauri-specta` 2.x. The newest release is `2.0.0-rc.30`, which requires `tauri >= 2.13, < 3.0.0-beta`, `specta =2.0.0-rc.29` and `specta-typescript ^0.0.16`.
+- **Decision:** pin the trio exactly in `[workspace.dependencies]` (`tauri-specta = "=2.0.0-rc.30"`, `specta = "=2.0.0-rc.29"`, `specta-typescript = "=0.0.16"`) and commit `Cargo.lock`. Commands carry only `#[tauri::command]` — rc.30 reads Tauri's own command metadata, so `#[specta::specta]` is not needed.
+- **Rejected:** hand-written TS wrappers per command (Rust↔TS drift is exactly what ADR-016 set out to kill); `specta` without tauri-specta (no invoke-handler / event plumbing); waiting for a stable release (nothing to ship with).
+- **Consequences:** expect API churn on rc bumps — read the crate source before upgrading, re-run `pnpm bindings`, re-read the generated file. If an rc breaks us badly, the fallback is pinning the last working rc, never abandoning typed IPC.
+
+### ADR-034 — Capabilities grow per phase, not up front
+**Status:** accepted · 2026-12-24
+- **Context:** `02 §9` used to list opener / dialog / clipboard / log / window-state permissions for the webview, but every one of those plugins is called from Rust, where the ACL does not apply — and the webview has no reason to call them yet.
+- **Decision:** `capabilities/default.json` ships with `core:default` + `core:window:allow-start-dragging` only. A plugin permission is added in the phase where the webview actually invokes that plugin (`dialog:allow-ask` for "Clear all clips" in P3).
+- **Rejected:** pre-granting the full list "so it works later" (wider attack surface for a webview that never needed it); any `fs` / `shell` / `http` permission, ever.
+- **Consequences:** a JS-side plugin call without its permission fails with an ACL error — that is the intended tripwire.
+
+---
+
+### ADR-035 — Exactly one binary in the app package; dev tools live in `examples/`
+**Status:** accepted · 2026-12-24
+- **Context:** `pnpm bindings` (the tauri-specta exporter) started as a second `[[bin]]` in `src-tauri`. The app compiled fine, but `pnpm tauri build --target universal-apple-darwin` failed at bundling: `Failed to copy binary from .../target/universal-apple-darwin/release/export_bindings`. The CLI builds each arch separately, lipo's **only** the main binary into the universal dir, and the bundler then copies **every** bin declared by the package — so any extra bin is missing.
+- **Decision:** `src-tauri` declares one `[[bin]]` (`gotts`). The exporter is `src-tauri/examples/export_bindings.rs`, run with `cargo run -p gotts --example export_bindings`. `src-tauri/src/bin/` does not exist (the CLI treats every file there as a bin even without a manifest entry).
+- **Rejected:** `mainBinaryName` in `tauri.conf.json` (it only renames the main binary — the bundler still copies the others); keeping the bin and building the universal bundle by hand with `lipo` (CI would need a custom script for something the toolchain already does); a separate `gotts-bindings` crate (an app package as a path dependency of another crate is odd, and it buys nothing over an example).
+- **Consequences:** examples are still covered by `cargo clippy --all-targets` and never enter the bundle. `pnpm bindings` builds in dev profile and needs `dist/` to exist (the app lib embeds the frontend via `generate_context!`), i.e. run `pnpm build` first on a clean checkout.
+
 ---
 
 ## Open questions parked for later (not decisions)

@@ -19,14 +19,14 @@ Legend: ☐ task · **Exit** = gate to move on.
 **Goal:** empty-but-real GoTTS app builds, launches, shows the shell; v1 files gone from `v2`.
 
 Tasks
-- ☐ Delete v1 files from `v2` (list in `07 §2`); rewrite `.gitignore` (node_modules, dist, target, .DS_Store, .env*, .workbuddy/, `src-tauri/gen/*` except `gen/schemas`); remove `design.md` ignore line; keep LICENSE/.gitattributes; `assets/` trimmed to what README needs.
-- ☐ Init: `package.json` (name `gotts`, version `2.0.0`, private, scripts per `07 §5`), Vite + Svelte 5 + TS strict + Tailwind 4 (`@tailwindcss/vite`), `index.html`, `src/{main.ts, app.css, App.svelte}` with the token variables (`01 §7`) and a placeholder layout.
-- ☐ Rust workspace: root `Cargo.toml`; `crates/gotts-core` (lib skeleton: `error.rs` with `AppError` codes, `settings.rs`, `store/db.rs` with migrations v1 applied at open, `Cache`); `src-tauri` (package `gotts`, version 2.0.0) with plugins: opener, dialog, clipboard-manager, log, window-state, single-instance; `tauri.conf.json` + `capabilities/default.json` per `07 §4`; `icons/` via `tauri icon`.
-- ☐ `tauri-specta` export bin + `pnpm bindings`; first commands: `app_info`, `get_settings`, `update_settings`, `reveal_clips_dir`; `lib.rs` setup: AppPaths (+ `GOTTS_DATA_DIR`), logging, DB open, state.
-- ☐ Frontend shell: dark window with title-bar drag region, 260px rail / right pane split, tokens applied, `app_info` version rendered.
-- ☐ CI (`ci.yml`) green on a PR to `v2`; `rustup target add` both darwin targets locally; `pnpm tauri build --target universal-apple-darwin` locally succeeds.
-- ☐ Rotate the old GitHub PAT (was in v1 `build/.env`).
-- **Exit:** `pnpm tauri dev` opens the shell; universal build produces a DMG locally and in CI; `cargo test -p gotts-core` passes (trivial tests); no Electron file remains on `v2`.
+- ☑ Delete v1 files from `v2` (list in `07 §2`); rewrite `.gitignore` (node_modules, dist, target, .DS_Store, .env*, .workbuddy/, `src-tauri/gen/*` except `gen/schemas`); remove `design.md` ignore line; keep LICENSE/.gitattributes; `assets/` trimmed to what README needs. — done: v1 sources `git rm`'d, `.gitignore` rewritten without the `design.md` line, `assets/` holds only `icon-source.png`, and the plaintext PAT in `build/.env` is gone from disk (rotation still open below).
+- ☑ Init: `package.json` (name `gotts`, version `2.0.0`, private, scripts per `07 §5`), Vite + Svelte 5 + TS strict + Tailwind 4 (`@tailwindcss/vite`), `index.html`, `src/{main.ts, app.css, App.svelte}` with the token variables (`01 §8`) and a placeholder layout. — done with svelte 5.63 / vite 8.4.5 / typescript 6.0.3 / tailwind 4.3.5, plus `packageManager: pnpm@12.15.0`.
+- ☑ Rust workspace: root `Cargo.toml`; `crates/gotts-core` (lib skeleton: `error.rs` with `AppError` codes, `settings.rs`, `store/db.rs` with migrations v1 applied at open, `Cache`); `src-tauri` (package `gotts`, version 2.0.0) with plugins: opener, dialog, clipboard-manager, log, window-state, single-instance; `tauri.conf.json` + `capabilities/default.json` per `07 §4`; `icons/` via `tauri icon`. — done, plus `rust-toolchain.toml` pinning 1.100.1 (ADR-031) and rusqlite 0.44 `bundled` (FTS5 + trigram verified).
+- ☑ `tauri-specta` export bin + `pnpm bindings`; first commands: `app_info`, `get_settings`, `update_settings`, `reveal_clips_dir`; `lib.rs` setup: AppPaths (+ `GOTTS_DATA_DIR`), logging, DB open, state. — done; the exporter is `src-tauri/examples/export_bindings.rs`, deliberately not a bin (ADR-035).
+- ☑ Frontend shell: dark window with title-bar drag region, 260px rail / right pane split, tokens applied, `app_info` version rendered. — done and checked in a running window (version + `db schema 1` + voice pill).
+- ◐ CI (`ci.yml`) green on a PR to `v2`; `rustup target add` both darwin targets locally; `pnpm tauri build --target universal-apple-darwin` locally succeeds. — workflows written (`ci.yml` new, `release.yml` replaced); local universal build succeeds (`GoTTS_2.0.0_universal.dmg` 8.8 MiB, `.app` 14.8 MiB, `x86_64 + arm64`); **the first CI run on GitHub has not been observed yet**.
+- ☐ Rotate the old GitHub PAT (was in v1 `build/.env`). — still open, user-side.
+- **Exit:** met locally — `pnpm tauri dev` opens the shell, the universal build produces a DMG, `cargo test -p gotts-core` passes (30 tests), no Electron file remains on `v2`. CI green is the one check that only the first push can confirm.
 
 ---
 
