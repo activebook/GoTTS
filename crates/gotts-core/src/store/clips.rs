@@ -73,8 +73,9 @@ pub struct NewClip {
     pub source: String,
 }
 
-/// Library query (`docs/04-data-and-storage.md` §12).
-#[derive(Debug, Clone, Default)]
+/// Library query (`docs/04-data-and-storage.md` §12). Also the wire type of `list_clips`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ClipQuery {
     /// Free-text search over title + text.
     pub text: Option<String>,

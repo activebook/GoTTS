@@ -12,6 +12,7 @@ pub mod error;
 pub mod paths;
 pub mod providers;
 pub mod secrets;
+pub mod service;
 pub mod settings;
 pub mod store;
 pub mod text;
@@ -27,6 +28,7 @@ pub use providers::{
     ProviderRegistry, Secret, SynthEvent, Tier, TtsProvider, Voice,
 };
 pub use secrets::{ACCOUNTS, SERVICE, SecretBackend, SecretError, SecretRead, SecretStore};
+pub use service::{AppService, ChunkCount, ProviderStatus, TestResult};
 pub use settings::{Settings, SettingsPatch, SettingsStore};
 pub use store::{Clip, ClipPage, ClipQuery, Db, NewClip};
 pub use text::{Chunk, build_filename, derive_title, normalize_for_tts, slugify, split_chunks};
