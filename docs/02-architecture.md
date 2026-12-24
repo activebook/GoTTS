@@ -317,7 +317,7 @@ Rust: `thiserror` enums `ProviderError` (adapter-level) and `AppError` (user-lev
 
 ---
 
-### 6.4 As built in P2 (where the code differs from §6.1)
+### 6.4 As built in P2–P3 (where the code differs from §6.1)
 
 The contract above is the target; these are the deliberate deviations, all verified:
 
@@ -327,7 +327,18 @@ The contract above is the target; these are the deliberate deviations, all verif
 - **Clip DTOs**: `list_clips` → `ClipPageDto`, `get_clip`/`rename_clip` → `ClipDto`. `ClipDto` has no `rel_path`; `assetUrl` is built in Rust (`dto::asset_url`) and `missing` reports a deleted file. A missing row maps to `E_UNSUPPORTED` (no `E_NOT_FOUND` in v2).
 - **`delete_clip` is idempotent** and returns `()`; `cancel_job` is idempotent and returns `()`.
 - **`list_voices(provider, refresh)`**: `refresh` is `Option<bool>` — required-but-nullable in the generated TS.
-- **Not implemented in P2**: `clear_clips`, presets (`list/save/delete_preset`), `openrouter_free_models`/`openrouter_pin_model`, `import_v1_legacy`, `preview_voice`.
+- **P3 added 10 commands — the shell now has 29** (`src/lib/api/bindings.ts`): presets CRUD (`list_presets`, `save_preset`, `delete_preset`), `preview_voice` (returns `VoicePreview { audioBase64, format }`, 12 s timeout, never persisted), `library_stats` (`LibraryStats { total, bytes, byProvider }`), `clear_clips` (emits `library://changed { kind: "removed", id: "" }`), `set_provider_model`, `copy_clip_path`, `reveal_data_dir`, `open_url` (https-only, no whitespace; opens the system browser for GitHub/docs links).
+- **`ProviderStatus` gained `models: ModelOption[]`** (`{ id, name, note }`) in P3 so the Providers page model select and the voice picker work off one descriptor. `set_provider_model` patches `settings.providers[id].model` and rebuilds statuses.
+- **Still not implemented**: `openrouter_free_models`, `openrouter_pin_model` (P4), `import_v1_legacy` (deferred: needs schema v2 + WAV probing + keychain seed; spec in `04 §6`; lands with P6 against a real v1 dir). The Settings → General "Import v1 data…" button is therefore not rendered in P3 (no dead controls).
+- **Dialogs**: destructive confirms (`Remove key`, `Clear all clips`) use `@tauri-apps/plugin-dialog` `ask` from the webview → capability `dialog:allow-ask` (plus `dialog:default` not needed; only `ask` is granted).
+- **P3 frontend as-built conventions** (`src/lib/state/app.svelte.ts`, `src/lib/components/*`):
+  - `src/lib/api/client.ts` is the **only** module that imports `bindings.ts`; components and the store import from `client.ts` (types re-exported there).
+  - One store singleton (`app`) with runes; `app.report(err, args?)` maps an `AppError` to the banner state, but **toasts instead when `view === 'settings'`** so a failed "Save & test" never covers the form.
+  - `activePresetId` is **session-only** (not written to `settings.json`); the style text (`styleText`) is the single source and is persisted (debounced 400 ms) as `settings.style`. Effective style/speed = active preset override → manual value.
+  - `selectedCache` keeps the `selected` clip playable when a library page reset drops it from `clips`.
+  - Voice picker previews (`preview_voice`) are cached in a module-level `Map` capped at 24 entries (LRU-ish by insertion), hover delay 300 ms.
+  - `Menu.svelte` renders `position: fixed` (z-70), clamps to viewport after measuring, ignores outside clicks inside its `anchor`; `VoicePicker`/`PresetEditor` are absolutely positioned popovers inside their own `relative` wrapper — **never put `PresetEditor` inside the `overflow-x-auto` chip strip** (it gets clipped).
+  - Keyboard map is one `window` keydown listener in `App.svelte`; Esc order = palette → voice picker → preset editor → stop job → close settings.
 - **Events are not specta-registered**: names live in `src-tauri/src/events.rs`, payload types in `src/lib/api/events.ts` (`JobProgress` is hand-written there).
 - **Bigints**: the builder calls `dangerously_cast_bigints_to_number()` — every exported integer is a unix ms, byte count, char count or duration, all far below 2^53.
 - **`get_clip`/`rename_clip`/`delete_clip` also emit `library://changed`** (`removed` / `renamed`); a finished job emits `added` alongside `job://done`.

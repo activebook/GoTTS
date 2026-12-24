@@ -60,22 +60,25 @@ Tasks
 
 ---
 
-## P3 — Full UX polish
+## P3 — Full UX polish  ✅ (done 2026-12-24)
 
 **Goal:** matches the mockups (`docs/design/*.png`) and `01-product-ux.md`.
 
 Tasks
-- ☐ Rail: search box (⌘F) with FTS query, filter chips with counts (`All / Edge / Gemini / …`), date grouping (Today/Yesterday/This week/Earlier), row anatomy (title, meta, duration, relative time, context menu: Copy text / Rename / Reveal / Delete), footer (`N clips · size` + Open folder), `Load more`/sentinel pagination.
-- ☐ Composer: preset chips (seeded 3 builtins; save/rename/delete via menu), style row (only when `caps.style_prompt`), chars + `N request` via `count_chunks`, limits (warn > 20 000, disable > 50 000), `Generate ⌘↵` ↔ busy `■ Stop Esc`, error banner (code → message → action buttons), empty-text state.
-- ☐ Player: 64px card with 96-bar waveform from peaks, play/pause, seek on waveform click, time `0:12 / 0:48`, speed cycle `1.0→1.25→1.5→1.75→2.0→0.75`, `Reveal`, `…` menu (Rename, Copy text, Delete), Space toggle, ←/→ seek 5 s.
-- ☐ **Voice picker popover** (420px, anchored to pill, Esc/outside click closes, ↑↓↵ keyboard, search, grouped EDGE·FREE / GEMINI / …, `Preview` on hover after 300 ms, auto-close on select, focus returns to pill).
-- ☐ Providers page (`ProvidersView`): nav, cards (status dot, tier tag, note, model select, key field password + Save & test + Remove, Test), state per `01 §5`.
-- ☐ Settings page: General (theme, autoPlay, cleanMarkdown, migration/import button), Shortcuts list (read-only), About (version, links, licenses).
-- ☐ Command palette `⌘K` / `⌘⇧K`, shortcuts per `01 §6` (incl. `⌘1/⌘2`, `⌘,`, `⌘O`, `⌘⌫`).
-- ☐ Light theme tokens + `theme: system|light|dark` handling (`prefers-color-scheme`).
-- ☐ Empty states: no clips, no text, provider missing key, voices empty/offline.
-- ☐ Accessibility pass: focus rings, labels, aria roles for list/tab/popover, contrast check (text-dim on surface ≥ 4.5:1 where used for text).
-- ☐ Perf check per `07 §10` (500-row list, cold start, idle RSS).
+- ✅ Rail: search box (⌘F) with FTS query (150 ms debounce), filter chips with counts (`All / Edge / Gemini / …` from `library_stats`), date grouping (`Today / Yesterday / Previous 7 days / <Month Year>`), row anatomy (title, meta, provider badge, relative time, context menu: Play / Re-generate / Copy text / Copy file path / Reveal in Finder / Rename… / Delete), inline rename, missing-file state, footer (`N clips · size` + Open folder), `Load more` pagination (50/page).
+- ✅ Composer: preset chips (3 builtins seeded; save/rename/delete in inline `PresetEditor`, Enter saves, Delete confirms), style row (only when `caps.stylePrompt`), speed select (only when `caps.speed`, 0.75–2.0), `N chars · N requests` via `count_chunks` (200 ms debounce), limits (warn > 20 000, disable > 50 000), `Generate ⌘↵` ↔ busy `■ Stop Esc`, error banner (`AppError` → message → action buttons incl. `Try with Edge TTS`), drag-and-drop `.txt`/`.md`, `⌘⌫` clear with Undo toast.
+- ✅ Player: 96-bar waveform from peaks, click/drag seek (pointer capture, keyboard `←/→` 5 s, Home/End), play/pause, time `0:12 / 0:48`, speed cycle `1.0→1.25→1.5→1.75→2.0→0.75`, `Reveal`, `…` menu (Rename / Copy text / Copy file path / Delete), Space toggle, missing/load-error states.
+- ✅ **Voice picker popover** (420px, anchored to pill, Esc/outside click closes, ↑↓↵ keyboard, search, grouped by provider with tier labels, hover 300 ms → `preview_voice` playback with ▶/■ indicators, reload voices, focus returns to pill).
+- ✅ Providers page (`SettingsView` tab): nav General/Providers/Shortcuts/About; cards (status dot, tier tag, note, model select, key field password → Save & test → Test / Replace / Remove with native confirm, test result line). OpenRouter "Top 5 free" panel is **P4**.
+- ✅ Settings page: General (theme system/light/dark, autoPlay, cleanMarkdown, proxy mode manual URL), Shortcuts (read-only list), About (version, data dir, DB schema, links, Clear all clips with native confirm).
+- ✅ Command palette `⌘K` / `⌘⇧K`, shortcuts per `01 §6` (`⌘K` voice picker, `⌘⇧K` palette, `⌘,` settings, `⌘F`/`⌘2` search, `⌘1` composer, `⌘O` reveal clips, `⌘⌫` clear, `Esc` layered).
+- ✅ Light theme tokens + `theme: system|light|dark` (`prefers-color-scheme` listener, `data-theme` on `<html>`).
+- ✅ Empty states: no clips, no search results, no text, missing key, voices loading/error/offline, nothing playing, honest "no voices found".
+- ✅ Accessibility pass: focus-visible rings, aria roles (`listbox`/`option`, `slider`, `switch`, `tablist`/`tabpanel`, `combobox`), labels on icon buttons, reduced-motion rule, contrast on text tokens.
+- ⚠️ Perf check per `07 §10` **not yet measured** (no real webview GUI automation available in the build env) — measure at P6 release on a real display.
+- ➕ Added `open_url` command (https-only) + `dialog:allow-ask` capability for native confirms.
+- ⏭️ **Deferred**: "Import v1 data…" button (needs `import_v1_legacy`, schema v2) → done in P6 against a real v1 directory (`04 §6`).
+- ⚠️ **Verification note**: `pnpm check` (0 errors/warnings), `pnpm lint`, `pnpm build`, `cargo check/clippy/test` all green; the dev app booted and completed IPC (`list_voices('edge')` over proxy) after HMR reload. **Click-through of the real webview was not possible** in the build environment (`computer_use_tool` unsupported) — perform the manual `09 §6` pass on a machine with a display before P4 UI work.
 - **Exit:** side-by-side with the 3 mockups: no missing element; every control in `01` exists and works; `pnpm check` clean; keyboard-only flow "paste → generate → play → next clip" works.
 
 ---
