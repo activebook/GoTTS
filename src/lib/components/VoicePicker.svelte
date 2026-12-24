@@ -2,7 +2,13 @@
   import { tick } from 'svelte';
   import { api, type ProviderStatus, type SynthArgs, type VoicePreview } from '../api/client';
   import { en } from '../i18n/en';
-  import { initials, providerColor, providerName, providerSectionLabel } from '../format';
+  import {
+    initials,
+    providerColor,
+    providerName,
+    providerSectionLabel,
+    relativeTime,
+  } from '../format';
   import { app, type Voice } from '../state/app.svelte';
   import Icon from './Icon.svelte';
 
@@ -15,6 +21,14 @@
     locked: boolean;
     selected: boolean;
   };
+  /** A free OpenRouter model other than the pinned one (pin to load its voices). */
+  type ModelRow = {
+    key: string;
+    id: string;
+    name: string;
+    sub: string;
+    free: boolean;
+  };
   type Section = {
     id: string;
     label: string;
@@ -23,6 +37,9 @@
     loading: boolean;
     error: string | null;
     rows: Row[];
+    modelRows: ModelRow[];
+    openrouter: boolean;
+    updatedNote: string | null;
   };
 
   /** Preview blobs are cached for the session, keyed `provider:voice` (`docs/01` §4). */
@@ -40,6 +57,13 @@
   let audio: HTMLAudioElement | null = null;
   let previewByHover = false;
   let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // Keeps "updated N min ago" fresh while the popover stays open.
+  let tickNow = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => (tickNow = Date.now()), 30_000);
+    return () => clearInterval(timer);
+  });
 
   function haystack(card: ProviderStatus, voice: Voice): string {
     return [voice.name, voice.id, voice.lang ?? '', voice.gender ?? '', ...voice.tags, card.name]
@@ -59,6 +83,45 @@
     if (name.startsWith(first) || id.startsWith(first)) return 0;
     if (name.split(/\s+/).some((word) => word.startsWith(first))) return 1;
     return 2;
+  }
+
+  function openrouterModelRows(card: ProviderStatus, tokens: string[]): ModelRow[] {
+    const result = app.openrouterResult;
+    if (!result || (card.needsKey && !card.hasKey)) return [];
+    const pinnedId = app.settings?.providers.openrouter.pinnedModel ?? null;
+    const out: ModelRow[] = [];
+
+    // A pin that vanished from the free list (or couldn't be checked offline) stays
+    // visible at the top; clicking it leads to Providers where it can be replaced.
+    const pinned = result.pinned;
+    if (pinned && pinned.state !== 'free' && !result.models.some((m) => m.id === pinned.id)) {
+      const hay = `${pinned.name} ${pinned.id} openrouter ${pinned.state}`.toLowerCase();
+      if (matches(hay, tokens)) {
+        const note =
+          pinned.state === 'no-longer-free' ? en.openrouter.noLongerFree : en.openrouter.unknownPin;
+        out.push({
+          key: `or-model:${pinned.id}`,
+          id: pinned.id,
+          name: pinned.name,
+          sub: `${pinned.id} · ${note}`,
+          free: false,
+        });
+      }
+    }
+
+    for (const model of result.models) {
+      if (model.id === pinnedId) continue; // pinned model's voices are real voice rows
+      const hay = `${model.name} ${model.id} openrouter`.toLowerCase();
+      if (!matches(hay, tokens)) continue;
+      out.push({
+        key: `or-model:${model.id}`,
+        id: model.id,
+        name: model.name,
+        sub: en.openrouter.modelSub(model.id, model.voices.length),
+        free: true,
+      });
+    }
+    return out;
   }
 
   const sections = $derived.by((): Section[] => {
@@ -83,18 +146,27 @@
               locked: false,
               selected: active?.provider === card.id && active.voiceId === voice.id,
             }));
+      const openrouter = card.id === 'openrouter';
+      const modelRows = openrouter && !locked ? openrouterModelRows(card, tokens) : [];
+      const updatedNote =
+        openrouter && !locked && app.openrouterResult
+          ? en.openrouter.updated(relativeTime(app.openrouterResult.fetchedAt, tickNow))
+          : null;
       const visible = locked
         ? tokens.length === 0 || matches(card.name.toLowerCase(), tokens)
-        : rows.length > 0;
+        : rows.length > 0 || modelRows.length > 0 || (openrouter && tokens.length === 0);
       if (!visible && !loading && !error) continue;
       out.push({
         id: card.id,
         label: providerSectionLabel(card.id, card.tier),
         locked,
         hasKey: card.hasKey,
-        loading,
+        loading: openrouter ? loading || app.openrouterLoading : loading,
         error,
         rows,
+        modelRows,
+        openrouter,
+        updatedNote,
       });
     }
     return out;
@@ -103,9 +175,11 @@
   /** Flattened rows for keyboard navigation + the 60-row cap (`docs/01` §4). */
   const flat = $derived(sections.flatMap((section) => section.rows).slice(0, 60));
 
-  // Ensure every provider's catalog is requested once the picker opens.
+  // Ensure every provider's catalog is requested once the picker opens; OpenRouter
+  // also needs its free-model list for the "other free models" rows.
   $effect(() => {
     for (const card of app.providers) app.ensureVoices(card.id);
+    app.ensureOpenRouterModels();
   });
 
   // Focus the search field on mount; stop any preview when the popover unmounts.
@@ -154,6 +228,24 @@
     stopPreview();
     await app.setActiveVoice(row.card.id, row.voice, null);
     onclose();
+  }
+
+  /**
+   * Pin a free model from the picker. The backend also makes its first voice active and
+   * the store reloads the derived voice list, so the newly pinned voices appear here
+   * without closing the popover (`docs/01` §4.3).
+   */
+  async function chooseModel(model: ModelRow): Promise<void> {
+    if (!model.free) {
+      app.closeVoicePicker();
+      app.openSettings('providers');
+      return;
+    }
+    stopPreview();
+    const ok = await app.pinOpenRouterModel(model.id);
+    if (!ok) return;
+    query = '';
+    cursor = 0;
   }
 
   function stopPreview(): void {
@@ -329,7 +421,25 @@
         <span class="text-11 font-semibold uppercase tracking-[0.04em] text-text-faint">
           {section.label}
         </span>
-        {#if section.loading}
+        {#if section.openrouter && section.hasKey}
+          <div class="flex items-center gap-1.5">
+            {#if section.updatedNote}
+              <span class="text-10 text-text-faint">{section.updatedNote}</span>
+            {/if}
+            {#if section.loading}
+              <span class="spinner text-text-faint" aria-label={en.voicePicker.loading}></span>
+            {:else}
+              <button
+                type="button"
+                class="flex h-5 items-center gap-1 rounded-4 px-1 text-10 text-text-dim transition-colors duration-100 hover:bg-surface-3 hover:text-text"
+                onclick={() => void app.loadOpenRouterModels(true)}
+              >
+                <Icon name="refresh" size={10} />
+                {en.openrouter.refresh}
+              </button>
+            {/if}
+          </div>
+        {:else if section.loading}
           <span class="spinner text-text-faint" aria-label={en.voicePicker.loading}></span>
         {/if}
       </div>
@@ -349,7 +459,11 @@
           >
             <Icon name="lock" size={12} />
           </span>
-          <span class="flex-1 truncate">{en.voicePicker.lockedRow(providerName(section.id))}</span>
+          <span class="flex-1 truncate">
+            {section.openrouter
+              ? en.voicePicker.openrouterLocked
+              : en.voicePicker.lockedRow(providerName(section.id))}
+          </span>
           <span class="text-11 text-accent">{en.voicePicker.openProviders}</span>
         </button>
       {:else if section.error}
@@ -363,9 +477,11 @@
             {en.voicePicker.retry}
           </button>
         </div>
-      {:else if section.rows.length === 0}
+      {:else if section.rows.length === 0 && section.modelRows.length === 0}
         {#if section.loading}
           <div class="px-3 py-2 text-11 text-text-faint">{en.voicePicker.loading}</div>
+        {:else if section.openrouter && section.hasKey}
+          <div class="px-3 py-2 text-11 text-text-faint">{en.voicePicker.openrouterNoModels}</div>
         {/if}
       {:else}
         {#each flat as row, index (row.key)}
@@ -443,6 +559,58 @@
             </div>
           {/if}
         {/each}
+
+        {#if section.modelRows.length > 0}
+          <div
+            class="px-3 pb-1 pt-2 text-10 font-semibold uppercase tracking-[0.04em] text-text-faint"
+          >
+            {section.rows.length > 0
+              ? en.voicePicker.openrouterOtherModels
+              : en.voicePicker.openrouterPinHint}
+          </div>
+          {#each section.modelRows as model (model.key)}
+            <button
+              type="button"
+              class="mx-1 mb-0.5 flex w-[calc(100%-8px)] items-center gap-2.5 rounded-8 px-2 py-1.5 text-left transition-colors duration-100 disabled:opacity-60 {model.free
+                ? 'hover:bg-surface-3'
+                : 'bg-surface-3 hover:bg-surface-2'}"
+              disabled={app.openrouterPinning !== null}
+              onclick={() => void chooseModel(model)}
+            >
+              <span
+                class="grid h-7 w-7 shrink-0 place-items-center rounded-full text-text-dim"
+                style="background: color-mix(in srgb, {providerColor(
+                  'openrouter',
+                )} 25%, transparent)"
+              >
+                {#if model.free}
+                  <Icon name="arrow-right" size={12} />
+                {:else}
+                  <Icon name="refresh" size={12} class="text-warn" />
+                {/if}
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-13 font-medium leading-tight text-text">
+                  {model.name}
+                </span>
+                <span
+                  class="mt-0.5 block truncate text-11 leading-tight {model.free
+                    ? 'text-text-dim'
+                    : 'text-warn'}"
+                >
+                  {model.sub}
+                </span>
+              </span>
+              {#if app.openrouterPinning === model.id}
+                <span class="spinner"></span>
+              {:else if model.free}
+                <span class="shrink-0 rounded-6 px-1.5 text-11 text-accent">
+                  {en.openrouter.use}
+                </span>
+              {/if}
+            </button>
+          {/each}
+        {/if}
       {/if}
     {/each}
 
@@ -462,6 +630,7 @@
       aria-label={en.voicePicker.refresh}
       onclick={() => {
         for (const card of app.providers) void app.loadVoices(card.id, true);
+        if (app.isUsable('openrouter')) void app.loadOpenRouterModels(true);
       }}
     >
       <Icon name="refresh" size={12} />

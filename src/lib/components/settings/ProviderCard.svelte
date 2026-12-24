@@ -5,6 +5,8 @@
   import { en } from '../../i18n/en';
   import { providerTierTag } from '../../format';
   import { app } from '../../state/app.svelte';
+  import OpenAiCompatForm from './OpenAiCompatForm.svelte';
+  import OpenRouterPanel from './OpenRouterPanel.svelte';
 
   let { card }: { card: ProviderStatus } = $props();
 
@@ -39,6 +41,12 @@
   const selectedModelNote = $derived(
     card.models.find((model) => model.id === selectedModel)?.note ?? '',
   );
+
+  // Key fields appear whenever the provider accepts key storage — required keys and
+  // optional keys (an OpenAI-compatible server with a bearer token).
+  const showsKey = $derived(card.needsKey || card.acceptsKey);
+  // OpenRouter cannot synthesize before a free model is pinned.
+  const needsPin = $derived(card.id === 'openrouter' && !card.selectedModel);
 
   async function openKeyForm(): Promise<void> {
     keyOpen = true;
@@ -145,7 +153,8 @@
         <button
           type="button"
           class="flex h-7 min-w-[58px] items-center justify-center gap-1.5 rounded-8 border border-line bg-surface-2 px-2.5 text-12 text-text transition-colors duration-100 hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-50"
-          disabled={testBusy}
+          disabled={testBusy || needsPin}
+          title={needsPin ? en.openrouter.panelTitle : undefined}
           onclick={() => void app.testProvider(card.id)}
         >
           {#if testing}
@@ -159,7 +168,13 @@
     </div>
   </div>
 
-  {#if card.needsKey}
+  {#if card.id === 'openrouter'}
+    <OpenRouterPanel {card} />
+  {:else if card.id === 'openai_compat'}
+    <OpenAiCompatForm />
+  {/if}
+
+  {#if showsKey}
     <div class="mt-3 border-t border-line pt-3">
       {#if keyOpen}
         <div class="flex flex-wrap items-center gap-1.5">
@@ -227,7 +242,7 @@
             </button>
           </div>
         </div>
-      {:else}
+      {:else if card.needsKey}
         <div class="flex items-center justify-between gap-2 text-12 text-text-faint">
           <span>{en.settings.providers.statusNeedsKey}</span>
           {#if card.docsUrl}
@@ -239,6 +254,18 @@
               {en.settings.providers.getKey}
             </button>
           {/if}
+        </div>
+      {:else}
+        <div class="flex items-center justify-between gap-2 text-12 text-text-faint">
+          <span>{en.settings.providers.keyOptional}</span>
+          <button
+            type="button"
+            class="h-7 shrink-0 rounded-8 px-2 text-12 text-text-dim transition-colors duration-100 hover:bg-surface-2 hover:text-text disabled:opacity-50"
+            disabled={saving}
+            onclick={() => void openKeyForm()}
+          >
+            {en.settings.providers.addKeyOptional}
+          </button>
         </div>
       {/if}
     </div>

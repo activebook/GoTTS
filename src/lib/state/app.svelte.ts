@@ -15,6 +15,7 @@ import {
   type AppErrorPayload,
   type AppInfo,
   type Clip,
+  type FreeModelsResult,
   type LibraryStats,
   type Preset,
   type PresetInput,
@@ -88,6 +89,14 @@ class AppStore {
   voices = $state<Record<string, Voice[]>>({});
   voicesLoading = $state<Record<string, boolean>>({});
   voiceErrors = $state<Record<string, string | null>>({});
+
+  // ── openrouter discovery (`docs/05-algorithms.md` §8) ─────────────────────
+  /** Top-5 free models + cache metadata. `null` until the first successful load. */
+  openrouterResult = $state<FreeModelsResult | null>(null);
+  openrouterLoading = $state(false);
+  openrouterError = $state<string | null>(null);
+  /** Id of the model currently being pinned, if any. */
+  openrouterPinning = $state<string | null>(null);
 
   // ── generation ────────────────────────────────────────────────────────────
   job = $state<JobState | null>(null);
@@ -187,6 +196,7 @@ class AppStore {
       this.presets = presets;
       this.styleText = settings.style;
       await Promise.all([this.refreshLibrary(), this.loadVoices(settings.activeVoice.provider)]);
+      if (this.isUsable('openrouter')) void this.loadOpenRouterModels(false);
       this.subscribe();
       this.ready = true;
     } catch (err) {
@@ -238,6 +248,10 @@ class AppStore {
       }),
       events.onProvidersChanged((cards) => {
         this.providers = cards;
+        // A freshly saved OpenRouter key unlocks discovery.
+        if (this.isUsable('openrouter') && this.openrouterResult === null) {
+          void this.loadOpenRouterModels(false);
+        }
       }),
       events.onLibraryChanged(() => {
         this.scheduleLibraryRefresh();
@@ -345,6 +359,94 @@ class AppStore {
     return this.providers.find((card) => card.id === id) ?? null;
   }
 
+  // ── openrouter discovery ──────────────────────────────────────────────────
+
+  /**
+   * Load the Top-5 free OpenRouter models. Fresh cache (< 24 h) is answered by the
+   * backend without the network; `force` re-runs discovery. A failed refresh comes back
+   * as a stale result (never an exception) while a cache exists.
+   */
+  async loadOpenRouterModels(force = false): Promise<void> {
+    const card = this.getProvider('openrouter');
+    if (card && card.needsKey && !card.hasKey) {
+      this.openrouterResult = null;
+      this.openrouterError = null;
+      return;
+    }
+    if (this.openrouterLoading) return;
+    this.openrouterLoading = true;
+    try {
+      const result = await api.openrouterFreeModels(force);
+      this.openrouterResult = result;
+      this.openrouterError = null;
+    } catch (err) {
+      this.openrouterError = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.openrouterLoading = false;
+    }
+  }
+
+  /** First load only — used by views that render the list (Providers, voice picker). */
+  ensureOpenRouterModels(): void {
+    if (this.openrouterResult !== null || this.openrouterLoading) return;
+    if (!this.isUsable('openrouter')) return;
+    void this.loadOpenRouterModels(false);
+  }
+
+  /**
+   * Pin a free model. The backend writes the pin and makes the model's first voice the
+   * active voice; here we pick up the new settings, drop the cached voice list (it is
+   * derived from the pin) and reload it.
+   */
+  async pinOpenRouterModel(modelId: string): Promise<boolean> {
+    if (this.openrouterPinning !== null) return false;
+    this.openrouterPinning = modelId;
+    try {
+      const result = await api.openrouterPinModel(modelId);
+      this.openrouterResult = result;
+      this.openrouterError = null;
+      this.settings = await api.getSettings();
+      const nextVoices = { ...this.voices };
+      delete nextVoices.openrouter;
+      this.voices = nextVoices;
+      await this.loadVoices('openrouter', true);
+      this.reconcilePreset();
+      this.showToast(en.toast.openrouterPinned);
+      return true;
+    } catch (err) {
+      this.report(err);
+      return false;
+    } finally {
+      this.openrouterPinning = null;
+    }
+  }
+
+  /** Drop the active preset when its provider/voice no longer matches the active voice. */
+  private reconcilePreset(): void {
+    const preset = this.activePreset;
+    const active = this.settings?.activeVoice;
+    if (preset && active && !this.presetMatches(preset, active.provider, active.voiceId)) {
+      this.activePresetId = null;
+    }
+  }
+
+  // ── openai-compatible endpoint ────────────────────────────────────────────
+
+  /** Persist the OpenAI-compatible endpoint fields (`docs/03` §5.4). */
+  async saveOpenAiCompat(next: Partial<Settings['providers']['openaiCompat']>): Promise<boolean> {
+    const current = this.settings?.providers;
+    if (!current) return false;
+    const providers = { ...current, openaiCompat: { ...current.openaiCompat, ...next } };
+    const saved = await this.patch({ providers });
+    if (!saved) return false;
+    const voices = { ...this.voices };
+    delete voices.openai_compat;
+    this.voices = voices;
+    if (this.isUsable('openai_compat')) void this.loadVoices('openai_compat', true);
+    this.showToast(en.toast.endpointSaved);
+    return true;
+  }
+
   /** Whether a provider can synthesize right now (keyless, or has a key). */
   isUsable(id: string): boolean {
     const card = this.getProvider(id);
@@ -365,11 +467,21 @@ class AppStore {
     }
     if (!this.voices[provider]) await this.loadVoices(provider);
     const catalog = this.voices[provider] ?? [];
+    if (catalog.length === 0) {
+      // OpenRouter with no pinned free model (or not pinned for this catalog) — the
+      // pin lives on the Providers page.
+      this.openSettings('providers');
+      return;
+    }
     const voice = catalog.find((entry) => entry.id === card.defaultVoice) ?? catalog[0];
     if (voice) await this.setActiveVoice(provider, voice, null);
   }
 
   async setActiveVoice(provider: string, voice: Voice, model: string | null = null): Promise<void> {
+    // OpenRouter's voices belong to the pinned model; the caller never passes a model.
+    if (provider === 'openrouter' && model === null) {
+      model = this.settings?.providers.openrouter.pinnedModel ?? null;
+    }
     const next = await this.patch({
       activeVoice: { provider, model, voiceId: voice.id, voiceName: voice.name },
     });
@@ -737,9 +849,12 @@ class AppStore {
   async saveKey(provider: string, key: string): Promise<boolean> {
     this.savingKey = provider;
     try {
-      await api.setProviderKey(provider, key);
+      const status = await api.setProviderKey(provider, key);
+      this.providers = this.providers.map((card) => (card.id === status.id ? status : card));
       this.tests = { ...this.tests, [provider]: null };
       this.showToast(en.toast.keySaved);
+      if (provider === 'openrouter') void this.loadOpenRouterModels(false);
+      if (provider === 'openai_compat') void this.loadVoices(provider, true);
       return true;
     } catch (err) {
       this.report(err);
@@ -751,8 +866,21 @@ class AppStore {
 
   async clearKey(provider: string): Promise<void> {
     try {
-      await api.clearProviderKey(provider);
+      const status = await api.clearProviderKey(provider);
+      this.providers = this.providers.map((card) => (card.id === status.id ? status : card));
       this.tests = { ...this.tests, [provider]: null };
+      if (provider === 'openrouter') {
+        this.openrouterResult = null;
+        this.openrouterError = null;
+        const voices = { ...this.voices };
+        delete voices.openrouter;
+        this.voices = voices;
+      }
+      if (provider === 'openai_compat') {
+        const voices = { ...this.voices };
+        delete voices.openai_compat;
+        this.voices = voices;
+      }
     } catch (err) {
       this.report(err);
     }
@@ -788,6 +916,7 @@ class AppStore {
     this.closeOverlays();
     this.view = 'settings';
     this.settingsTab = tab;
+    if (tab === 'providers') this.ensureOpenRouterModels();
   }
 
   closeSettings(): void {

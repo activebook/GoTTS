@@ -4,7 +4,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   edge: 'Edge TTS',
   gemini: 'Gemini',
   openrouter: 'OpenRouter',
-  openai_compat: 'Custom endpoint',
+  openai_compat: 'OpenAI-compatible',
   deepgram: 'Deepgram',
   elevenlabs: 'ElevenLabs',
   cartesia: 'Cartesia',
@@ -37,6 +37,7 @@ const PROVIDER_COLORS: Record<string, string> = {
 const PROVIDER_TAGS: Record<string, string> = {
   gemini: 'KEY · FREE TIER',
   openrouter: 'KEY · FREE MODELS',
+  openai_compat: 'KEY OPTIONAL',
   deepgram: 'KEY · FREE CREDIT',
   elevenlabs: 'KEY · FREE TIER',
   cartesia: 'KEY · FREE TIER',
@@ -117,6 +118,10 @@ export function providerTierTag(id: string, tier: 'keyless' | 'byok'): string {
 
 /** Section header inside the voice picker (§4). */
 export function providerSectionLabel(id: string, tier: 'keyless' | 'byok'): string {
+  // OpenRouter's voices belong to whichever free model is pinned, so the section
+  // names the discovery list rather than a static catalog.
+  if (id === 'openrouter') return 'OPENROUTER · TOP 5 FREE';
+  if (id === 'openai_compat') return 'CUSTOM';
   const short = providerShortName(id).toUpperCase();
   return tier === 'keyless' ? `${short} · FREE` : short;
 }

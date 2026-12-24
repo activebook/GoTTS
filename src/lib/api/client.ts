@@ -19,9 +19,13 @@ import type {
   ClipDto_Serialize,
   ClipPageDto_Serialize,
   ClipQuery_Deserialize,
+  FreeModel,
+  FreeModelsResult_Serialize as FreeModelsResult,
   JobStarted,
   LibraryStats,
   ModelOption,
+  PinnedInfo,
+  PinnedState,
   PresetInput_Deserialize,
   Preset_Serialize,
   ProviderCount,
@@ -59,6 +63,14 @@ export type Preset = Preset_Serialize;
 export type PresetInput = PresetInput_Deserialize;
 /** `system` | `manual` | `off`. */
 export type ProxyMode = ProxySettings_Serialize['mode'];
+/** OpenRouter free-model discovery (`openrouter_free_models`). */
+export type {
+  FreeModel,
+  FreeModelsResult,
+  PinnedInfo,
+  /** `'free' | 'no-longer-free' | 'unknown'`. */
+  PinnedState,
+};
 /** Preview audio returned by `preview_voice` — base64 in memory, never a file. */
 export type {
   AppInfo,
@@ -140,6 +152,15 @@ export const api = {
   /** Voice catalog; `refresh` bypasses a fresh cache. */
   listVoices: (provider: string, refresh = false): Promise<VoiceList> =>
     unwrap(commands.listVoices(provider, refresh)),
+  /**
+   * Top free OpenRouter speech models. A fresh cache (< 24 h) answers without the
+   * network unless `forceRefresh`; a failed refresh returns the cached list as stale.
+   */
+  openrouterFreeModels: (forceRefresh = false): Promise<FreeModelsResult> =>
+    unwrap(commands.openrouterFreeModels(forceRefresh)),
+  /** Pin a free model; resolves with the discovery result reflecting the new pin. */
+  openrouterPinModel: (modelId: string): Promise<FreeModelsResult> =>
+    unwrap(commands.openrouterPinModel(modelId)),
 
   // ── presets ───────────────────────────────────────────────────────────────
   listPresets: (): Promise<Preset[]> => unwrap(commands.listPresets()),
