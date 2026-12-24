@@ -317,6 +317,23 @@ Rust: `thiserror` enums `ProviderError` (adapter-level) and `AppError` (user-lev
 
 ---
 
+### 6.4 As built in P2 (where the code differs from §6.1)
+
+The contract above is the target; these are the deliberate deviations, all verified:
+
+- **`AppService` owns the state** (`crates/gotts-core/src/service.rs`); `AppState` in the shell is a one-field wrapper. Blocking work is moved onto `spawn_blocking` **inside the service**, so commands never decide what blocks.
+- **`ProviderStatus` is flat** (descriptor fields + `hasKey`, `testedOk`, `selectedModel`, `voicesCached`, `defaultVoice`) instead of nesting a descriptor — `#[serde(flatten)]` is not worth the specta risk. `defaultVoice` exists so no view hardcodes a provider's default voice.
+- **`testedOk` is session-only** (in memory): a key that worked yesterday may be revoked today.
+- **Clip DTOs**: `list_clips` → `ClipPageDto`, `get_clip`/`rename_clip` → `ClipDto`. `ClipDto` has no `rel_path`; `assetUrl` is built in Rust (`dto::asset_url`) and `missing` reports a deleted file. A missing row maps to `E_UNSUPPORTED` (no `E_NOT_FOUND` in v2).
+- **`delete_clip` is idempotent** and returns `()`; `cancel_job` is idempotent and returns `()`.
+- **`list_voices(provider, refresh)`**: `refresh` is `Option<bool>` — required-but-nullable in the generated TS.
+- **Not implemented in P2**: `clear_clips`, presets (`list/save/delete_preset`), `openrouter_free_models`/`openrouter_pin_model`, `import_v1_legacy`, `preview_voice`.
+- **Events are not specta-registered**: names live in `src-tauri/src/events.rs`, payload types in `src/lib/api/events.ts` (`JobProgress` is hand-written there).
+- **Bigints**: the builder calls `dangerously_cast_bigints_to_number()` — every exported integer is a unix ms, byte count, char count or duration, all far below 2^53.
+- **`get_clip`/`rename_clip`/`delete_clip` also emit `library://changed`** (`removed` / `renamed`); a finished job emits `added` alongside `job://done`.
+
+---
+
 ## 7. Concurrency & runtime rules
 
 - **One active job** (see §5). UI disables Generate while busy; engine rejects concurrent `synthesize` with `E_BUSY`.

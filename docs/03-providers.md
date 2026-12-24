@@ -198,21 +198,28 @@ GoTTS implements Microsoft Edge's "Read Aloud" WebSocket protocol directly (NOT 
 wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1
     ?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491D6F4
     &Sec-MS-GEC=<token>
-    &Sec-MS-GEC-Version=1-<chromium-major.minor.build.patch>
+    &Sec-MS-GEC-Version=2-<chromium-major.minor.build.patch>
     &ConnectionId=<uuid v4>
 ```
 
-**Sec-MS-GEC token** (Microsoft's anti-abuse token; must match real clock):
+**Sec-MS-GEC token — v2 (as built, verified live 2026-12-24)**
+
+Microsoft replaced the v1 single-digest token; the v1 form now fails the WS handshake with **403**. What the service accepts today:
 
 ```
-ticks = (unix_seconds + 11644473600) * 10_000_000
-ticks = ticks - (ticks % 3_000_000_000)              // round DOWN to 5-minute boundary
-token = UPPER_HEX( SHA256( ascii(format!("{ticks}{TRUSTED_CLIENT_TOKEN}")) ) )
+ticks  = ((unix_seconds + 11644473600) - ((unix_seconds + 11644473600) % 300)) * 10_000_000
+data   = ascii(format!("{ticks}{TRUSTED_CLIENT_TOKEN}"))
+cs64   = UPPER_HEX( first 8 bytes of the custom digest )          // 16 hex chars
+digest = UPPER_HEX( custom SHA256 variant of `data` )             // 64 hex chars
+token  = "{cs64}-{digest}"
 ```
-- Clock skew breaks the handshake — use system time; if the WS closes with an auth-ish code, retry after re-deriving the token.
-- `Sec-MS-GEC-Version` mimics a recent Edge Chromium version (e.g. `1-143.0.3650.75`); keep it in one const, update when Microsoft requires.
 
-**Connection handshake**: HTTP headers — `Origin: chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold`, `User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0`, `Pragma: no-cache`, `Cache-Control: no-cache`.
+- The digest is **not** plain SHA-256: it is a variant with a modified initial state, ported byte-for-byte from `edge-tts` 7.4.2 `src/edge_tts/drm.py`. `crates/gotts-core/src/providers/edge/token.rs` carries known-answer vectors (input ticks → token, plus component-level `data`/`digest`/`cs64`/init-state vectors) — run them before and after touching it.
+- `Sec-MS-GEC-Version = "2-143.0.3650.75"` (one const; bump when Microsoft requires — the `2-` prefix is what the service checks today).
+- Clock skew breaks the handshake: the adapter re-derives the token from the server's `Date` header when the first attempt is rejected.
+- `voices/list` accepts any of these combinations (only the WS handshake is strict).
+
+**Connection handshake**: HTTP headers — `Origin: chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold`, `User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0`, `Accept-Language: en-US,en;q=0.9`, `Accept-Encoding: gzip, deflate, br, zstd`, `Pragma: no-cache`, `Cache-Control: no-cache`, **`Cookie: muid=<32 hex upper>;`** (required by the v2 handshake).
 
 **Messages** (WebSocket frames):
 
@@ -245,6 +252,17 @@ token = UPPER_HEX( SHA256( ascii(format!("{ticks}{TRUSTED_CLIENT_TOKEN}")) ) )
 - Map → `Voice { id: ShortName, name: FriendlyName minus locale suffix (or ShortName-derived "Aria"), lang: Locale, gender: Gender, tags: VoiceTag.ContentCategories + VoicePersonalities (dedup, max 4) }`.
 - Cache: `cache/voices/edge.json` TTL 7 days. If fetch fails & cache exists → return stale cache. If neither → `Network` error (UI shows retry).
 - Voice count ≈ 400+ / 140+ locales.
+
+**As-built notes (verified live 2026-12-24)**
+
+- `speech.config` body ends with `\r\n`; the `ssml` frame's `X-Timestamp` **does** carry the trailing `Z` (both work, we send `Z`).
+- `Path:turn.start` and `Path:response` are informational — ignore them, do not treat them as errors.
+- A closing binary frame may arrive with **no `Path`, no `Content-Type` and 0 bytes**; skip it instead of failing.
+- An unknown voice is not an HTTP error: the server closes the socket with **WS Close 1007 `Unsupported voice <id>`** → `ProviderError::InvalidVoice`.
+- A keyless 403 / non-101 upgrade must map to a **retryable `ProviderError::Network`**, never `Upstream{403}` (which `from_provider_err` would fold into `E_AUTH` and blame the user's key).
+- Timeouts: read-idle **30 s**, per-request total **120 s** (`edge-tts` uses 60 s for both).
+- The first 1–2 TLS handshakes are often EOF'd by a proxy/middlebox: `edge::connect` retries up to **3 times before the upgrade** (delays 250 ms / 750 ms). Nothing has been sent at that point, so a retry cannot double-synthesize.
+- Proxy: `HTTPS_PROXY`/`ALL_PROXY` env first, then macOS `scutil --proxy` (HTTPS preferred over HTTP). SOCKS is deliberately unsupported for the WS tunnel → `ProviderError::Unsupported`.
 
 **Implementation options**
 

@@ -1,42 +1,27 @@
 # GoTTS
 
-A lightweight desktop text-to-speech app — **Tauri 2 + Rust + Svelte 5**.
+Turn text into speech on your Mac, without the setup.
 
-- **Microsoft Edge TTS works out of the box**: no account, no API key, no card.
-- Bring your own key for **Google Gemini TTS**, **OpenRouter** (auto-discovers the current top 5 free TTS models), Deepgram, ElevenLabs, Cartesia, Fish Audio, or any OpenAI-compatible `/audio/speech` endpoint.
-- Every clip is saved with its text, voice and provider, searchable and playable in the app.
+Paste or type text, pick a voice, and get an audio clip you can play and keep. Microsoft Edge voices work immediately — no account, no API key, no credit card. If you want a different engine, add your own Google Gemini key.
 
-> **Status: v2 is under construction.** The rewrite lives on the `v2` branch; the frozen Electron v1 (GVoice) is preserved on the `v1` branch and in the `v1.0.9` release.
-> Design, architecture, algorithms and decisions are documented in [`docs/`](docs/00-overview.md); the rules for contributors and agents are in [`AGENTS.md`](AGENTS.md).
+## What you can do
 
-## Documentation
+- **Speak anything.** Articles, notes, emails, study material. Long text is split and stitched back together, so you always get one clip.
+- **Choose a voice.** Hundreds of Edge voices across many languages, plus Gemini's voices once you add a key.
+- **Shape the delivery.** Slow a voice down or speed it up, and tell Gemini how the text should be read.
+- **Keep every clip.** Each one is saved with the text that was spoken, the voice and the engine it came from.
+- **Use what you made.** Play a clip, copy its text back, or find the audio file in Finder.
+- **Stop at any time.** Cancelling a generation never leaves a half-finished file behind.
 
-| Doc | Contents |
-|---|---|
-| [`docs/00-overview.md`](docs/00-overview.md) | Product scope, provider matrix, glossary, doc map |
-| [`docs/01-product-ux.md`](docs/01-product-ux.md) | UI/UX spec, design tokens, keyboard map |
-| [`docs/02-architecture.md`](docs/02-architecture.md) | Modules, IPC contract, job state machine, security |
-| [`docs/03-providers.md`](docs/03-providers.md) | Capability model + per-provider API specs |
-| [`docs/04-data-and-storage.md`](docs/04-data-and-storage.md) | Paths, SQLite schema, settings, keychain, v1 migration |
-| [`docs/05-algorithms.md`](docs/05-algorithms.md) | Chunking, audio assembly, peaks, retry, top-5 discovery |
-| [`docs/06-decisions.md`](docs/06-decisions.md) | ADRs — what we do, what we don't, and why |
-| [`docs/07-build-release.md`](docs/07-build-release.md) | Toolchain, CI, release, troubleshooting |
-| [`docs/08-roadmap.md`](docs/08-roadmap.md) | Phases P1–P6 with exit criteria |
-| [`docs/09-testing.md`](docs/09-testing.md) | Fixtures, unit matrix, manual QA checklist |
+## What it is for
 
-UI targets: [`docs/design/`](docs/design/) (main window, providers, voice picker).
+Listening to long articles instead of reading them, hearing your own writing read back, language practice, accessibility, and producing narration you can drop into a video or a podcast.
 
-## Development
+## What it does not do
 
-```bash
-pnpm install
-pnpm tauri dev          # run the app
-pnpm check              # svelte-check + tsc
-cargo test -p gotts-core
-pnpm tauri build --target universal-apple-darwin
-```
-
-Full setup and release instructions: [`docs/07-build-release.md`](docs/07-build-release.md).
+- It does not run speech models on your own machine.
+- It does not send your text anywhere except to the speech service you chose.
+- It does not track you.
 
 ## License
 

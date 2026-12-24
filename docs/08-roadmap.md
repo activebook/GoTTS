@@ -24,7 +24,7 @@ Tasks
 - ☑ Rust workspace: root `Cargo.toml`; `crates/gotts-core` (lib skeleton: `error.rs` with `AppError` codes, `settings.rs`, `store/db.rs` with migrations v1 applied at open, `Cache`); `src-tauri` (package `gotts`, version 2.0.0) with plugins: opener, dialog, clipboard-manager, log, window-state, single-instance; `tauri.conf.json` + `capabilities/default.json` per `07 §4`; `icons/` via `tauri icon`. — done, plus `rust-toolchain.toml` pinning 1.100.1 (ADR-031) and rusqlite 0.44 `bundled` (FTS5 + trigram verified).
 - ☑ `tauri-specta` export bin + `pnpm bindings`; first commands: `app_info`, `get_settings`, `update_settings`, `reveal_clips_dir`; `lib.rs` setup: AppPaths (+ `GOTTS_DATA_DIR`), logging, DB open, state. — done; the exporter is `src-tauri/examples/export_bindings.rs`, deliberately not a bin (ADR-035).
 - ☑ Frontend shell: dark window with title-bar drag region, 260px rail / right pane split, tokens applied, `app_info` version rendered. — done and checked in a running window (version + `db schema 1` + voice pill).
-- ◐ CI (`ci.yml`) green on a PR to `v2`; `rustup target add` both darwin targets locally; `pnpm tauri build --target universal-apple-darwin` locally succeeds. — workflows written (`ci.yml` new, `release.yml` replaced); local universal build succeeds (`GoTTS_2.0.0_universal.dmg` 8.8 MiB, `.app` 14.8 MiB, `x86_64 + arm64`); **the first CI run on GitHub has not been observed yet**.
+- ◐ CI (`ci.yml`) green on a PR to `v2`; `rustup target add` both darwin targets locally; `pnpm tauri build --target universal-apple-darwin` locally succeeds. — workflows written (`ci.yml` new, `release.yml` replaced); local universal build succeeds (`GoTTS_2.0.0_universal.dmg` 8.8 MiB, `.app` 14.8 MiB, `x86_64 + arm64`); the first CI run on GitHub **succeeded** (run `51476114198`), before the P2 commits; P2 itself has not been pushed yet.
 - ☐ Rotate the old GitHub PAT (was in v1 `build/.env`). — still open, user-side.
 - **Exit:** met locally — `pnpm tauri dev` opens the shell, the universal build produces a DMG, `cargo test -p gotts-core` passes (30 tests), no Electron file remains on `v2`. CI green is the one check that only the first push can confirm.
 
@@ -35,16 +35,28 @@ Tasks
 **Goal:** the app is genuinely usable: type text → Generate → hear it → it's saved → restart keeps it. Edge works with **no key**. Cancel works. Both WAV (Gemini) and MP3 (Edge) outputs exist.
 
 Tasks
-- ☐ `text::normalize_for_tts`, `split_chunks`, `derive_title`, `slugify`, `build_filename` + unit tests (`05 §16`).
-- ☐ `engine`: `JobManager` (single job, `CancellationToken`), `Assembler` (Pcm16 WAV header + Mp3), `compute_peaks` + `probe` (symphonia), `retry`, `pacer` skeleton; `cache/tmp/<job>.part` → atomic rename into `clips/YYYY/MM/`.
-- ☐ `store::clips` insert/list/get/delete; `library://changed` emission.
-- ☐ **Edge adapter** — spike first: pick crate or own `protocol.rs` (sec-ms-gec, SSML, binary frames, metadata boundaries, voices list). Verify **proxy path** (reqwest proxy vs WS connector). Wire `voices` (cache 7 d) + `synthesize` streaming to sink.
-- ☐ **Gemini adapter** — `POST /v1beta/interactions` with `stream:true`, parse `step.delta` audio + unary fallback from fixtures; `speech_metadata.style`; manifest voices (30) + models (2); keychain storage for `gemini`.
-- ☐ Commands: `list_providers`, `set_provider_key`, `clear_provider_key`, `test_provider`, `list_voices`, `synthesize`, `cancel_job`, `list_clips`, `get_clip`, `delete_clip`, `rename_clip`, `count_chunks`, `preview_voice`; events `job://progress|done|error|cancelled`, `providers://changed`, `library://changed` (payloads per `02 §6`).
-- ☐ Minimal frontend: library rail (list, select, delete), composer (textarea, char count, voice pill with provider/voice/speed for the 2 providers), Generate/Stop button, progress bar, player with `<audio>` + `assetUrl`, error banner mapping, toasts, empty state.
-- ☐ Keychain: set/test/clear Gemini key from a minimal Providers card; bad key → `E_AUTH` banner.
-- ☐ Fixtures tests: split/chunk invariants, WAV header bytes, peaks on synthetic PCM, Edge frames parsing (recorded binary), Gemini SSE + unary JSON parsing, error mapping table.
-- **Exit:** fresh profile, no key: Edge synth works end-to-end incl. cancel + persistence; with Gemini key: WAV output plays and has correct duration/peaks; killing the app mid-job leaves no `.part` (cleaned next start); `cargo test -p gotts-core` green in CI.
+- ☑ `text::normalize_for_tts`, `split_chunks`, `derive_title`, `slugify`, `build_filename` + unit tests (`05 §16`).
+- ☑ `engine`: `JobManager` (single job, `CancellationToken`), `Assembler` (Pcm16 WAV header + Mp3), `compute_peaks` + `probe` (symphonia), `retry`, `pacer` skeleton; `cache/tmp/<job>.part` → atomic rename into `clips/YYYY/MM/`.
+- ☑ `store::clips` insert/list/get/delete; `library://changed` emission.
+- ☑ **Edge adapter** — spike first: pick crate or own `protocol.rs` (sec-ms-gec, SSML, binary frames, metadata boundaries, voices list). Verify **proxy path** (reqwest proxy vs WS connector). Wire `voices` (cache 7 d) + `synthesize` streaming to sink.
+- ☑ **Gemini adapter** — `POST /v1beta/interactions` with `stream:true`, parse `step.delta` audio + unary fallback from fixtures; `speech_metadata.style`; manifest voices (30) + models (2); keychain storage for `gemini`.
+- ☑ Commands: `list_providers`, `set_provider_key`, `clear_provider_key`, `test_provider`, `list_voices`, `synthesize`, `cancel_job`, `list_clips`, `get_clip`, `delete_clip`, `rename_clip`, `count_chunks`, `preview_voice`; events `job://progress|done|error|cancelled`, `providers://changed`, `library://changed` (payloads per `02 §6`).
+- ☑ Minimal frontend: library rail (list, select, delete), composer (textarea, char count, voice pill with provider/voice/speed for the 2 providers), Generate/Stop button, progress bar, player with `<audio>` + `assetUrl`, error banner mapping, toasts, empty state.
+- ☑ Keychain: set/test/clear Gemini key from a minimal Providers card; bad key → `E_AUTH` banner.
+- ☑ Fixtures tests: split/chunk invariants, WAV header bytes, peaks on synthetic PCM, Edge frames parsing (recorded binary), Gemini SSE + unary JSON parsing, error mapping table.
+**Status 2026-12-24 — P2 implemented (5 commits on `v2`, not pushed).**
+
+- ☑ `text` primitives + unit tests · ☑ `engine` (job slot, assembler, peaks, probe, retry, pacer, `.part` → atomic rename) · ☑ `store::clips` + `library://changed` · ☑ Edge adapter (v2 token, CONNECT tunnel, voices cache) · ☑ Gemini adapter (Interactions API, manifest voices, keychain) · ☑ 19 commands + 6 events · ☑ minimal frontend (composer / rail / player / progress) · ☑ keychain set/test/clear · ☑ fixture + unit tests (198 core + 2 shell).
+- ◐ `preview_voice`, presets, `clear_clips`, the two OpenRouter commands and `import_v1_legacy` are **not** in P2 (see `02 §6.4`).
+
+**Exit status**
+
+- ✅ Edge end-to-end with no key, incl. cancel and persistence — verified **live at the core level** (`tests/service_live.rs`: a real 21,744-byte MP3, 3.6 s, 96 peaks, row + file present; a cancelled long job leaves no row and no `.part`).
+- ✅ Killing the app mid-job leaves no `.part` after the next start — `cleanup_tmp` removes parts older than 24 h (unit-tested for the stale branch; the fresh-part case is the app's own guard).
+- ✅ `cargo test --workspace`, clippy `-D warnings`, `cargo fmt --check`, `pnpm check` / `lint` / `build` / `bindings` all green locally.
+- ⬜ **Gemini with a key**: the WAV path (duration, peaks, playback) is **not live-verified** — no key was available. The SSE/JSON shape in `03 §5.2` is still a spec.
+- ⬜ **Not run inside a real webview**: the UI is verified by `pnpm check` + `pnpm build` and the core path by live tests; nobody has clicked Generate in the app yet (audio playback through `asset://` in WKWebView is unverified).
+- ⬜ GitHub CI has not run these commits (nothing pushed).
 
 ---
 
