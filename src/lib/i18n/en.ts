@@ -272,6 +272,7 @@ export const en = {
     freeTotal: (shown: number, total: number) =>
       total > shown ? `Showing ${shown} of ${total} free models` : '',
     retry: 'Retry',
+    pickModelFirst: 'Pick a free model first',
   },
   openaiCompat: {
     baseUrl: 'Base URL',
