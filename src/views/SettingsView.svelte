@@ -29,7 +29,9 @@
     <span class="text-13 font-semibold text-text">{en.settings.title}</span>
   </header>
 
-  <div class="flex min-h-0 flex-1 gap-4 px-4 pb-2">
+  <!-- Capped and centred like a preference pane: at 1280 a full-bleed row put a label and
+       its toggle ~600 px apart, and a left-aligned cap left a dead gutter on the right only. -->
+  <div class="mx-auto flex w-full max-w-[1040px] min-h-0 flex-1 gap-4 px-4 pb-2">
     <div
       class="w-[150px] shrink-0 pt-1"
       role="tablist"
@@ -56,7 +58,7 @@
     <div class="min-h-0 min-w-0 flex-1 overflow-y-auto pr-2 pt-1" role="tabpanel">
       <!-- 760 px keeps a label and its control on one comfortable scan line; full-bleed
            rows put them ~600 px apart on a 1280 window. -->
-      <div class="max-w-[760px]">
+      <div class="max-w-[880px]">
         {#if app.settingsTab === 'general'}
           <GeneralPanel />
         {:else if app.settingsTab === 'providers'}
