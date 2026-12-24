@@ -8,6 +8,7 @@
  */
 
 import type { UnlistenFn } from '@tauri-apps/api/event';
+import { untrack } from 'svelte';
 import { en } from '../i18n/en';
 import {
   api,
@@ -386,11 +387,25 @@ class AppStore {
     }
   }
 
-  /** First load only — used by views that render the list (Providers, voice picker). */
+  /**
+   * First load only — used by views that render the list (Providers, voice picker).
+   *
+   * Called from `$effect`s, so every read of reactive state is wrapped in `untrack`:
+   * a tracked read of `openrouterLoading` would re-run the effect when the request
+   * settles and fire a second fetch, which on a failing endpoint is an endless
+   * fetch → rerender → fetch loop. A failed load therefore stays put until the user
+   * hits Retry / re-saves the key (both call `loadOpenRouterModels` directly).
+   */
   ensureOpenRouterModels(): void {
-    if (this.openrouterResult !== null || this.openrouterLoading) return;
-    if (!this.isUsable('openrouter')) return;
-    void this.loadOpenRouterModels(false);
+    const needed = untrack(
+      () =>
+        this.openrouterResult === null &&
+        this.openrouterError === null &&
+        !this.openrouterLoading &&
+        this.isUsable('openrouter'),
+    );
+    if (!needed) return;
+    untrack(() => void this.loadOpenRouterModels(false));
   }
 
   /**
