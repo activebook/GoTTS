@@ -14,6 +14,10 @@
     {:else}
       <SettingsView />
     {/if}
-    <PlayerBar />
+    <!-- Settings has no player of its own: only keep the bar there when a clip is loaded,
+         otherwise it is an 80 px "Nothing playing" strip under every settings page. -->
+    {#if app.view === 'main' || app.selected}
+      <PlayerBar />
+    {/if}
   </main>
 </div>

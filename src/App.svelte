@@ -6,6 +6,10 @@
   import { applyTheme } from './lib/theme';
   import MainView from './views/MainView.svelte';
 
+  // The player bar (84 px) is on screen on the main view and wherever a clip is loaded;
+  // the toast has to sit above it instead of on top of its text.
+  const playerVisible = $derived(app.view === 'main' || app.selected !== null);
+
   function isEditable(target: EventTarget | null): boolean {
     if (!(target instanceof Element)) return false;
     return target.closest('input, textarea, select, [contenteditable="true"]') !== null;
@@ -124,7 +128,9 @@
 
     {#if app.toast}
       <div
-        class="pointer-events-none fixed inset-x-0 bottom-6 z-[80] flex justify-center pl-[260px]"
+        class="pointer-events-none fixed inset-x-0 z-[80] flex justify-center pl-[260px] {playerVisible
+          ? 'bottom-[100px]'
+          : 'bottom-6'}"
       >
         <div
           class="popover-in pointer-events-auto flex items-center gap-3 rounded-full border border-line bg-surface-3 px-3.5 py-1.5 text-12 text-text shadow-popover"

@@ -181,9 +181,9 @@
     </div>
   </div>
 
-  <!-- Filter chips -->
+  <!-- Filter chips (single row; fades at the right edge instead of hard-clipping a chip) -->
   <div
-    class="flex shrink-0 items-center gap-1 overflow-x-auto px-3 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    class="flex shrink-0 items-center gap-1 overflow-x-auto px-3 pb-2 [mask-image:linear-gradient(to_right,black_calc(100%_-_18px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     role="tablist"
     aria-label="Filter by provider"
   >
@@ -292,7 +292,7 @@
                     <span class="eq shrink-0" aria-hidden="true"><i></i><i></i><i></i></span>
                   {/if}
                   <span
-                    class="line-clamp-2 text-13 leading-snug {app.selectedId === clip.id
+                    class="min-w-0 truncate text-13 leading-snug {app.selectedId === clip.id
                       ? 'text-accent'
                       : clip.missing
                         ? 'text-text-faint line-through'
