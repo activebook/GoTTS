@@ -262,7 +262,7 @@ token  = "{cs64}-{digest}"
 - A keyless 403 / non-101 upgrade must map to a **retryable `ProviderError::Network`**, never `Upstream{403}` (which `from_provider_err` would fold into `E_AUTH` and blame the user's key).
 - Timeouts: read-idle **30 s**, per-request total **120 s** (`edge-tts` uses 60 s for both).
 - The first 1–2 TLS handshakes are often EOF'd by a proxy/middlebox: `edge::connect` retries up to **3 times before the upgrade** (delays 250 ms / 750 ms). Nothing has been sent at that point, so a retry cannot double-synthesize.
-- Proxy: `HTTPS_PROXY`/`ALL_PROXY` env first, then macOS `scutil --proxy` (HTTPS preferred over HTTP). SOCKS is deliberately unsupported for the WS tunnel → `ProviderError::Unsupported`.
+- Proxy: `HTTPS_PROXY`/`ALL_PROXY` env first, then the desktop settings — macOS `scutil --proxy`, Linux GNOME `gsettings` / KDE `kioslaverc` (HTTPS preferred over HTTP; details and limits in `02 §8`). SOCKS is deliberately unsupported for the WS tunnel → `ProviderError::Unsupported`.
 
 **Implementation options**
 

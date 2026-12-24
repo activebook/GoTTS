@@ -3,6 +3,7 @@
   import { en } from '../i18n/en';
   import { providerName } from '../format';
   import { restoreFocusOnClose } from '../focus';
+  import { shortcut } from '../platform';
   import { app } from '../state/app.svelte';
   import Icon from './Icon.svelte';
 
@@ -50,7 +51,7 @@
         id: 'voice',
         label: en.palette.voice,
         group: 'navigate',
-        hint: '⌘K',
+        hint: shortcut('⌘K'),
         icon: 'waveform',
         run: () => app.openVoicePicker(),
       },
@@ -58,7 +59,7 @@
         id: 'settings',
         label: en.palette.settings,
         group: 'navigate',
-        hint: '⌘,',
+        hint: shortcut('⌘,'),
         icon: 'settings',
         run: () => app.openSettings('general'),
       },
@@ -81,7 +82,7 @@
         id: 'reveal',
         label: en.palette.reveal,
         group: 'actions',
-        hint: '⌘O',
+        hint: shortcut('⌘O'),
         icon: 'folder',
         run: () => void app.revealClipsDir(),
       },

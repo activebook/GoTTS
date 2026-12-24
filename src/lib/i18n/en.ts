@@ -1,7 +1,12 @@
 /**
  * All user-facing strings live here (`docs/01-product-ux.md` §9).
  * Single language in v2.
+ *
+ * Platform-dependent copy: shortcut chords go through `shortcut()` (`⌘K` → `Ctrl+K`
+ * off macOS), and file-manager wording follows the OS ("Finder" vs "Folder").
  */
+
+import { isMac, shortcut } from '../platform';
 
 export const en = {
   app: {
@@ -13,10 +18,10 @@ export const en = {
     searchLabel: 'Search clips',
     filterAll: 'All',
     emptyTitle: 'No clips yet',
-    emptyBody: 'Type something and hit ⌘↵ — Edge TTS works without a key.',
+    emptyBody: shortcut('Type something and hit ⌘↵ — Edge TTS works without a key.'),
     filteredEmpty: (query: string) => `No clips match “${query}”`,
     providerEmpty: (provider: string) => `No clips from ${provider} yet`,
-    openFolder: 'Open folder',
+    openFolder: isMac ? 'Reveal in Finder' : 'Open Folder',
     footer: (n: number, size: string) => `${n} clip${n === 1 ? '' : 's'} · ${size}`,
     loadMore: 'Load more',
     loading: 'Loading…',
@@ -27,7 +32,7 @@ export const en = {
       regenerate: 'Re-generate',
       copyText: 'Copy text',
       copyPath: 'Copy file path',
-      reveal: 'Reveal in Finder',
+      reveal: isMac ? 'Reveal in Finder' : 'Show in Folder',
       rename: 'Rename…',
       delete: 'Delete',
     },
@@ -67,9 +72,9 @@ export const en = {
     generate: 'Generate',
     stop: 'Stop',
     palette: 'Command palette',
-    paletteAria: '⌘K',
+    paletteAria: shortcut('⌘K'),
     settings: 'Settings',
-    settingsAria: '⌘,',
+    settingsAria: shortcut('⌘,'),
     progress: {
       preparing: 'Preparing…',
       synthesizing: (chunk: number, total: number, percent: number) =>
@@ -94,7 +99,7 @@ export const en = {
     pause: 'Pause',
     speedAria: (label: string) => `Playback speed ${label}`,
     reveal: 'Reveal',
-    revealAria: 'Reveal file in Finder',
+    revealAria: isMac ? 'Reveal file in Finder' : 'Show file in folder',
     more: 'More actions',
     loadError: "Couldn't load clip",
     missing: 'The audio file is gone — delete this clip to clean up.',
@@ -115,7 +120,8 @@ export const en = {
     voicesLabel: (provider: string) => `${provider} voices`,
     voicesCount: (n: number) => (n === 1 ? '1 voice' : `${n} voices`),
     matches: (n: number) => (n === 1 ? '1 match' : `${n} matches`),
-    capped: (shown: number, total: number) => `Showing ${shown} of ${total} — keep typing to narrow`,
+    capped: (shown: number, total: number) =>
+      `Showing ${shown} of ${total} — keep typing to narrow`,
     currentVoice: 'Current voice',
     emptyCatalog: 'No voices available yet.',
     loading: 'Loading voices…',
@@ -161,6 +167,8 @@ export const en = {
       proxyUrlPlaceholder: 'http://127.0.0.1:7890',
       proxySave: 'Apply',
       proxyAria: 'Proxy URL',
+      proxyHint:
+        'System uses macOS Network, GNOME or KDE proxy settings, or HTTPS_PROXY / ALL_PROXY env vars.',
       defaultStyle: 'Default style text',
       defaultStylePlaceholder: 'Used when no preset is selected',
       defaultStyleHint: 'Applied to providers that support delivery instructions (Gemini).',
@@ -212,15 +220,15 @@ export const en = {
       columnKeys: 'Shortcut',
       columnScope: 'Scope',
       rows: [
-        ['Generate', '⌘↵', 'Composer'],
+        ['Generate', shortcut('⌘↵'), 'Composer'],
         ['Cancel job / close popover / back', 'Esc', 'Global'],
-        ['Open voice picker', '⌘K', 'Global'],
-        ['Command palette', '⌘⇧K', 'Global'],
-        ['Focus library search', '⌘F / ⌘2', 'Global'],
-        ['Focus composer', '⌘1', 'Global'],
-        ['Open Settings', '⌘,', 'Global'],
-        ['Reveal clips folder', '⌘O', 'Global'],
-        ['Clear composer text', '⌘⌫', 'Composer'],
+        ['Open voice picker', shortcut('⌘K'), 'Global'],
+        ['Command palette', shortcut('⌘⇧K'), 'Global'],
+        ['Focus library search', shortcut('⌘F / ⌘2'), 'Global'],
+        ['Focus composer', shortcut('⌘1'), 'Global'],
+        ['Open Settings', shortcut('⌘,'), 'Global'],
+        ['Reveal clips folder', shortcut('⌘O'), 'Global'],
+        ['Clear composer text', shortcut('⌘⌫'), 'Composer'],
         ['Play / pause current clip', 'Space', 'Main window'],
         ['Seek ±5 s', '← →', 'Player'],
         ['Navigate / select', '↑ ↓ ↵', 'Lists & popovers'],

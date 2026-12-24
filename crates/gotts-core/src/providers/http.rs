@@ -64,9 +64,22 @@ pub fn build_client(proxy: &ProxySettings) -> Result<Client, AppError> {
         .user_agent(user_agent());
 
     builder = match proxy.mode {
-        // `system-proxy` feature: OS proxy + env vars, which is what macOS users expect
-        // (Clash and friends set the system proxy).
-        ProxyMode::System => builder,
+        // `system-proxy` feature: env vars on every OS; OS desktop settings on macOS (Clash
+        // and friends set the system proxy). On Linux reqwest only reads env vars — its
+        // desktop resolver is macOS-only — so a GNOME/KDE proxy resolved below is attached
+        // explicitly. An env proxy stays on reqwest's own path so `NO_PROXY` keeps working.
+        ProxyMode::System => {
+            #[cfg(target_os = "linux")]
+            if env_proxy_url().is_none() {
+                if let Some(url) = linux_system_proxy_url() {
+                    let proxy = reqwest::Proxy::all(&url).map_err(|err| {
+                        AppError::unsupported(format!("Invalid system proxy URL: {err}"))
+                    })?;
+                    builder = builder.proxy(proxy);
+                }
+            }
+            builder
+        }
         ProxyMode::Manual => {
             let url = proxy.url.as_deref().unwrap_or_default().trim();
             if url.is_empty() {
@@ -100,15 +113,19 @@ pub fn effective_proxy_url(proxy: &ProxySettings) -> Option<String> {
     }
 }
 
-/// HTTP(S) proxy for "system" mode: environment first, then macOS system settings.
+/// HTTP(S) proxy for "system" mode: environment first, then the desktop's proxy settings
+/// (macOS `scutil --proxy`; Linux GNOME `gsettings` / KDE `kioslaverc`).
 ///
 /// Resolved once per process. Returns `None` when no HTTP proxy is configured — a
 /// SOCKS-only system proxy is deliberately ignored here (the Edge connector speaks
-/// HTTP `CONNECT`; `reqwest` still handles SOCKS for the HTTP providers).
+/// HTTP `CONNECT`; `reqwest` still handles SOCKS for the HTTP providers) and so are PAC
+/// scripts (no JS engine to evaluate them). Exception lists (`ExceptionsList`,
+/// `ignore-hosts`, `NoProxyFor`) are not applied on either OS — the same behaviour as
+/// reqwest's own macOS reader; `NO_PROXY` covers the env-var path only.
 pub fn system_proxy_url() -> Option<String> {
     static CACHE: OnceLock<Option<String>> = OnceLock::new();
     CACHE
-        .get_or_init(|| env_proxy_url().or_else(macos_system_proxy_url))
+        .get_or_init(|| env_proxy_url().or_else(desktop_proxy_url))
         .clone()
 }
 
@@ -124,6 +141,22 @@ fn env_proxy_url() -> Option<String> {
     None
 }
 
+/// The desktop's own proxy configuration, per OS.
+#[cfg(target_os = "macos")]
+fn desktop_proxy_url() -> Option<String> {
+    macos_system_proxy_url()
+}
+
+#[cfg(target_os = "linux")]
+fn desktop_proxy_url() -> Option<String> {
+    linux_system_proxy_url()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn desktop_proxy_url() -> Option<String> {
+    None
+}
+
 #[cfg(target_os = "macos")]
 fn macos_system_proxy_url() -> Option<String> {
     let output = std::process::Command::new("/usr/sbin/scutil")
@@ -134,11 +167,6 @@ fn macos_system_proxy_url() -> Option<String> {
         return None;
     }
     parse_scutil_proxy(&String::from_utf8_lossy(&output.stdout))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn macos_system_proxy_url() -> Option<String> {
-    None
 }
 
 /// Parse `scutil --proxy` output into an `http://host:port` proxy URL.
@@ -169,6 +197,142 @@ pub fn parse_scutil_proxy(text: &str) -> Option<String> {
         return Some(format!("http://{host}:{port}"));
     }
     None
+}
+
+/// Linux desktop proxy: GNOME (`gsettings`, which Ubuntu/Fedora/Cinnamon users set in
+/// Settings → Network → Proxy) first, then KDE (`kioslaverc`).
+#[cfg(target_os = "linux")]
+fn linux_system_proxy_url() -> Option<String> {
+    gnome_proxy_url().or_else(kde_proxy_url)
+}
+
+#[cfg(target_os = "linux")]
+fn gnome_proxy_url() -> Option<String> {
+    gnome_proxy_from(|schema, key| {
+        let output = std::process::Command::new("gsettings")
+            .args(["get", schema, key])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    })
+}
+
+/// `gsettings get` prints GVariant text: strings are single-quoted (`'manual'`), numbers
+/// plain (`8080`) or typed. Strip the quoting.
+pub fn gsettings_string(raw: &str) -> String {
+    raw.trim()
+        .trim_matches('\'')
+        .trim_matches('"')
+        .trim()
+        .to_string()
+}
+
+/// GNOME's manual proxy as an `http://host:port` URL. HTTPS settings win over HTTP, as on
+/// macOS. `mode` must be `manual` — `none` means no proxy and `auto` is a PAC script (not
+/// evaluated). A port of 0 is GNOME's "unset", so that schema is skipped.
+pub fn gnome_proxy_from(get: impl Fn(&str, &str) -> Option<String>) -> Option<String> {
+    let mode = get("org.gnome.system.proxy", "mode")?;
+    if gsettings_string(&mode) != "manual" {
+        return None;
+    }
+    for schema in [
+        "org.gnome.system.proxy.https",
+        "org.gnome.system.proxy.http",
+    ] {
+        let Some(host) = get(schema, "host").map(|raw| gsettings_string(&raw)) else {
+            continue;
+        };
+        if host.is_empty() {
+            continue;
+        }
+        let port = get(schema, "port")
+            .and_then(|raw| raw.split_whitespace().last()?.parse::<u16>().ok())
+            .filter(|port| *port > 0);
+        if let Some(port) = port {
+            return Some(format!("http://{host}:{port}"));
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn kde_proxy_url() -> Option<String> {
+    let config_dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
+        })?;
+    let text = std::fs::read_to_string(config_dir.join("kioslaverc")).ok()?;
+    parse_kioslaverc_proxy(&text)
+}
+
+/// Parse KDE's `kioslaverc` `[Proxy Settings]` block. `ProxyType=1` is "manual"; 0 is off
+/// and 2 is a PAC script (not evaluated). `httpsProxy` wins over `httpProxy`; `socksProxy`
+/// is ignored like on macOS.
+pub fn parse_kioslaverc_proxy(text: &str) -> Option<String> {
+    let mut in_section = false;
+    let mut proxy_type = None;
+    let mut https = None;
+    let mut http = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            in_section = line == "[Proxy Settings]";
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match key.trim() {
+            "ProxyType" => proxy_type = Some(value.trim().to_string()),
+            "httpsProxy" => https = Some(value.trim().to_string()),
+            "httpProxy" => http = Some(value.trim().to_string()),
+            _ => {}
+        }
+    }
+    if proxy_type.as_deref() != Some("1") {
+        return None;
+    }
+    [https, http]
+        .into_iter()
+        .flatten()
+        .find_map(|raw| normalize_kde_proxy(&raw))
+}
+
+/// KDE stores proxy values in two shapes — `http://host:port` or `http://user:pass@host port`
+/// (port as a separate token) — and sometimes without a scheme (`localhost 7890`).
+/// Normalise to one `http://…` URL; anything that is not HTTP (e.g. `socks://`) is rejected
+/// because the Edge WebSocket tunnel needs HTTP `CONNECT`.
+pub fn normalize_kde_proxy(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let mut parts = raw.split_whitespace();
+    let base = parts.next()?;
+    let port = match (parts.next(), parts.next()) {
+        (None, _) => None,
+        (Some(port), None) => Some(port.parse::<u16>().ok().filter(|port| *port > 0)?),
+        (Some(_), Some(_)) => return None,
+    };
+    let url = if base.contains("://") {
+        base.to_string()
+    } else {
+        format!("http://{base}")
+    };
+    if !url.to_ascii_lowercase().starts_with("http://") {
+        return None;
+    }
+    Some(match port {
+        Some(port) => format!("{url}:{port}"),
+        None => url,
+    })
 }
 
 /// `Retry-After` in milliseconds (seconds form only; HTTP-date form is ignored).
@@ -340,6 +504,112 @@ mod tests {
             parse_scutil_proxy(socks_only),
             None,
             "SOCKS is not used for WS"
+        );
+    }
+
+    #[test]
+    fn gnome_gsettings_output_is_parsed() {
+        // Mirrors `gsettings get …` output: strings quoted, numbers plain or typed.
+        fn get(
+            mode: &'static str,
+            https_host: &'static str,
+            https_port: &'static str,
+            http_host: &'static str,
+            http_port: &'static str,
+        ) -> impl Fn(&str, &str) -> Option<String> {
+            move |schema, key| {
+                let value = match (schema, key) {
+                    ("org.gnome.system.proxy", "mode") => mode,
+                    ("org.gnome.system.proxy.https", "host") => https_host,
+                    ("org.gnome.system.proxy.https", "port") => https_port,
+                    ("org.gnome.system.proxy.http", "host") => http_host,
+                    ("org.gnome.system.proxy.http", "port") => http_port,
+                    _ => "",
+                };
+                Some(value.to_string())
+            }
+        }
+
+        let manual = get("'manual'", "'127.0.0.1'", "7891", "'127.0.0.2'", "7890");
+        assert_eq!(
+            gnome_proxy_from(manual).as_deref(),
+            Some("http://127.0.0.1:7891"),
+            "HTTPS wins over HTTP"
+        );
+
+        let http_only = get("'manual'", "''", "0", "'proxy.local'", "uint16 8080");
+        assert_eq!(
+            gnome_proxy_from(http_only).as_deref(),
+            Some("http://proxy.local:8080"),
+            "empty HTTPS host falls back to HTTP; a typed port still parses"
+        );
+
+        let unset = get("'manual'", "'127.0.0.1'", "0", "''", "0");
+        assert_eq!(gnome_proxy_from(unset), None, "port 0 is GNOME's 'unset'");
+
+        for mode in ["'none'", "'auto'", "''"] {
+            let off = get(mode, "'127.0.0.1'", "7890", "'127.0.0.1'", "7890");
+            assert_eq!(gnome_proxy_from(off), None, "mode {mode} is not manual");
+        }
+    }
+
+    #[test]
+    fn kioslaverc_is_parsed() {
+        let sample = "\
+ProxyUrlDisplayFlags=15
+[Proxy Settings]
+NoProxyFor=
+ProxyType=1
+ReversedException=false
+httpProxy=http://localhost:7890
+httpsProxy=http://127.0.0.1 7891
+socksProxy=socks://127.0.0.1 1080
+[Other]
+httpProxy=http://ignored:1
+";
+        assert_eq!(
+            parse_kioslaverc_proxy(sample).as_deref(),
+            Some("http://127.0.0.1:7891"),
+            "httpsProxy wins, its port is a separate token, other sections are ignored"
+        );
+
+        let no_scheme = "[Proxy Settings]\nProxyType=1\nhttpProxy=localhost 7890\n";
+        assert_eq!(
+            parse_kioslaverc_proxy(no_scheme).as_deref(),
+            Some("http://localhost:7890")
+        );
+
+        let with_auth = "[Proxy Settings]\nProxyType=1\nhttpProxy=http://user:pass@10.0.0.1 8080\n";
+        assert_eq!(
+            parse_kioslaverc_proxy(with_auth).as_deref(),
+            Some("http://user:pass@10.0.0.1:8080")
+        );
+
+        let off = "[Proxy Settings]\nProxyType=0\nhttpProxy=http://localhost:7890\n";
+        assert_eq!(parse_kioslaverc_proxy(off), None, "ProxyType 0 = no proxy");
+
+        let pac = "[Proxy Settings]\nProxyType=2\nhttpProxy=http://localhost:7890\n";
+        assert_eq!(
+            parse_kioslaverc_proxy(pac),
+            None,
+            "ProxyType 2 = PAC script, not evaluated"
+        );
+
+        let socks_only = "[Proxy Settings]\nProxyType=1\nsocksProxy=socks://127.0.0.1 1080\n";
+        assert_eq!(
+            parse_kioslaverc_proxy(socks_only),
+            None,
+            "SOCKS is not used for WS"
+        );
+
+        assert_eq!(
+            normalize_kde_proxy("socks5://127.0.0.1:1080"),
+            None,
+            "only HTTP proxies are used"
+        );
+        assert_eq!(
+            normalize_kde_proxy("http://localhost:7890").as_deref(),
+            Some("http://localhost:7890")
         );
     }
 

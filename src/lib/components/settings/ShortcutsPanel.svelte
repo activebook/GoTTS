@@ -9,7 +9,7 @@
     <thead>
       <tr class="text-left text-11 uppercase tracking-[0.04em] text-text-faint">
         <th class="pb-2 font-semibold">{en.settings.shortcuts.columnAction}</th>
-        <th class="w-[110px] pb-2 font-semibold">{en.settings.shortcuts.columnKeys}</th>
+        <th class="w-[150px] pb-2 font-semibold">{en.settings.shortcuts.columnKeys}</th>
         <th class="w-[130px] pb-2 font-semibold">{en.settings.shortcuts.columnScope}</th>
       </tr>
     </thead>
@@ -18,7 +18,7 @@
         <tr class="border-t border-line">
           <td class="py-2 pr-2 text-text">{action}</td>
           <td class="py-2 pr-2">
-            <span class="kbd h-[20px] px-1.5 text-11">{keys}</span>
+            <span class="kbd h-[20px] whitespace-nowrap px-1.5 text-11">{keys}</span>
           </td>
           <td class="py-2 text-12 text-text-dim">{scope}</td>
         </tr>

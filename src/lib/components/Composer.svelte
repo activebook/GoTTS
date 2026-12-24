@@ -9,6 +9,7 @@
     providerName,
   } from '../format';
   import { app, LONG_TEXT_CHARS, MAX_TEXT_CHARS, type JobState } from '../state/app.svelte';
+  import { isMac, shortcut } from '../platform';
   import ErrorBanner from './ErrorBanner.svelte';
   import Icon from './Icon.svelte';
   import PresetEditor from './PresetEditor.svelte';
@@ -231,17 +232,21 @@
       <button
         type="button"
         class="flex h-7 items-center gap-1 rounded-8 bg-surface-2 px-2 text-text-dim transition-colors duration-100 hover:bg-surface-3 hover:text-text"
-        title={`${en.composer.palette} (⌘⇧K)`}
+        title={`${en.composer.palette} (${shortcut('⌘⇧K')})`}
         aria-label={en.composer.palette}
         onclick={() => app.openPalette()}
       >
-        <Icon name="command" size={12} />
-        <span class="font-mono text-11">K</span>
+        {#if isMac}
+          <Icon name="command" size={12} />
+          <span class="font-mono text-11">⇧K</span>
+        {:else}
+          <span class="font-mono text-11">{shortcut('⌘⇧K')}</span>
+        {/if}
       </button>
       <button
         type="button"
         class="grid h-7 w-7 place-items-center rounded-8 bg-surface-2 text-text-dim transition-colors duration-100 hover:bg-surface-3 hover:text-text"
-        title={`${en.composer.settings} (⌘,)`}
+        title={`${en.composer.settings} (${shortcut('⌘,')})`}
         aria-label={en.composer.settings}
         onclick={() => app.openSettings('general')}
       >
@@ -417,7 +422,7 @@
           onclick={() => void app.generate()}
         >
           {en.composer.generate}
-          <span class="kbd border-white/30 text-white/85">⌘↵</span>
+          <span class="kbd border-white/30 text-white/85">{shortcut('⌘↵')}</span>
         </button>
       {/if}
     </div>

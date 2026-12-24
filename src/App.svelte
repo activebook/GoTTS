@@ -128,8 +128,7 @@
 
     {#if app.toast}
       <div
-        class="pointer-events-none fixed inset-x-0 z-[80] flex justify-center {app.view ===
-        'main'
+        class="pointer-events-none fixed inset-x-0 z-[80] flex justify-center {app.view === 'main'
           ? 'pl-[260px]'
           : ''} {playerVisible ? 'bottom-[100px]' : 'bottom-6'}"
       >

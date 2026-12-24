@@ -120,7 +120,7 @@ Format: `ADR-NNN — title` · Status: `accepted` / `superseded by ADR-…` · D
 - **Rejected:** raw `invoke` strings with manual interfaces (v1-style drift); a local HTTP server in the app (unnecessary surface).
 
 ### ADR-017 — HTTP: `reqwest` + rustls (webpki roots) with system-proxy support; no custom proxy scraping
-**Status:** accepted · 2026-12-24
+**Status:** accepted · 2026-12-24 · *amended by ADR-036* (desktop proxy on Linux is read by us; reqwest only does it on macOS)
 - **Context:** v1 shelled out to `scutil --proxy` on macOS, fed `undici` a proxy agent; the Windows branch didn't parse anything, and WS ignored it.
 - **Decision:** one shared `reqwest::Client` built from `settings.proxy {mode: system|manual|off}` (reqwest `system-proxy` feature + `no_proxy` when off); TLS via rustls + `webpki-roots` (no OpenSSL/system CA surprises).
 - **Rejected:** OS-specific proxy scraping; `native-tls` (OpenSSL build issues cross-platform); per-provider proxy config.
@@ -237,6 +237,17 @@ Format: `ADR-NNN — title` · Status: `accepted` / `superseded by ADR-…` · D
 - **Decision:** `src-tauri` declares one `[[bin]]` (`gotts`). The exporter is `src-tauri/examples/export_bindings.rs`, run with `cargo run -p gotts --example export_bindings`. `src-tauri/src/bin/` does not exist (the CLI treats every file there as a bin even without a manifest entry).
 - **Rejected:** `mainBinaryName` in `tauri.conf.json` (it only renames the main binary — the bundler still copies the others); keeping the bin and building the universal bundle by hand with `lipo` (CI would need a custom script for something the toolchain already does); a separate `gotts-bindings` crate (an app package as a path dependency of another crate is odd, and it buys nothing over an example).
 - **Consequences:** examples are still covered by `cargo clippy --all-targets` and never enter the bundle. `pnpm bindings` builds in dev profile and needs `dist/` to exist (the app lib embeds the frontend via `generate_context!`), i.e. run `pnpm build` first on a clean checkout.
+
+---
+
+### ADR-036 — Platform differences as tokens, not forks; Linux desktop proxy read by us
+**Status:** accepted · 2026-12-25
+- **Context:** after the first Linux real-window run (AGENTS #50) the macOS-only traffic-light insets (96/88 px) left ~96 px of dead space on Linux, and every shortcut label still showed `⌘…`. Separately, reqwest's `system-proxy` feature reads desktop proxy settings **only on macOS** (`hyper-util`'s resolver has `mac.rs`/`win.rs`; Linux reads env vars only), so with a GNOME/KDE system proxy (Clash "system proxy" on Linux) HTTP providers went direct while only Edge's WS path used the proxy.
+- **Decision:**
+  - Rust injects `window.__GOTTS_PLATFORM__ = '<std::env::consts::OS>'` as a webview initialization script (`"create": false` in `tauri.conf.json`; window built in `lib.rs::create_main_window()`, still inside `setup()`). `src/lib/platform.ts` mirrors it to `<html data-platform="macos|linux">` before `mount()` and exposes `shortcut()` for key labels. CSS has one Tailwind custom variant, `mac:` (`@custom-variant mac (&:where([data-platform='macos'] *))`), used for the two insets only; OS-named copy (`Reveal in Finder` / `Show in Folder`, `Open Folder`) is picked in `en.ts` via `isMac`.
+  - `http::desktop_proxy_url()` reads macOS `scutil --proxy` or Linux GNOME `gsettings` / KDE `kioslaverc` (HTTPS → HTTP, manual mode only). `build_client` attaches it on Linux via `Proxy::all` only when no env proxy is set; `system_proxy_url()` (Edge WS) uses it on both OSes.
+- **Rejected:** UA sniffing (fragile, wrong in the browser mock, arrives after first paint); forking components per OS (`MainView.mac.svelte` …); `navigator.platform`; drawing a fake overlay title bar on Linux (fights the WM — the native title bar is the expected chrome); `libproxy`/GLib bindings for Linux proxy detection (new C deps for what `gsettings`/`kioslaverc` already give); PAC script evaluation (needs a JS engine); SOCKS system proxy (WS tunnel needs HTTP `CONNECT`); Windows (explicitly out of scope for now).
+- **Consequences:** the whole visual platform layer is one small file (`platform.ts`) plus one CSS variant — add OS-conditional styling only through `mac:` (or a sibling variant), never by branching inside components; behavioural differences stay in Rust `#[cfg(target_os)]`. Linux proxy exceptions (`ignore-hosts`, `NoProxyFor`) and PAC are not honoured, the same as macOS today (`02 §8`). `gsettings` is spawned once per process for the WS cache and once per settings save (cheap; returns `None` when the binary/schema is missing).
 
 ---
 

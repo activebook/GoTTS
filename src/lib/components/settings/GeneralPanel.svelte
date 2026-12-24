@@ -170,6 +170,8 @@
       {#if proxyError}
         <div class="mt-1 text-11 text-danger">{proxyError}</div>
       {/if}
+    {:else if proxyMode === 'system'}
+      <div class="text-11 text-text-faint">{en.settings.general.proxyHint}</div>
     {/if}
   </div>
 

@@ -15,7 +15,7 @@ See `docs/06-decisions.md` for why each choice was made and what was rejected.
 | Frontend | **Svelte 5** (runes) + **TypeScript** (strict) + **Vite** | no router lib — two views switched by state |
 | Styling | **Tailwind CSS 4** + CSS vars (`src/app.css`) | tokens per `docs/01-product-ux.md` §8; no component library |
 | Typed IPC | `tauri-specta` v2 (commands + events → `src/lib/api/bindings.ts`) | generated, committed; regenerate via `pnpm bindings` |
-| HTTP | `reqwest` 0.12 (rustls) | shared client; `system-proxy` feature for OS proxy detection |
+| HTTP | `reqwest` 0.13 (rustls) | shared client; env vars + desktop proxy (macOS `scutil`, Linux GNOME/KDE — §8) |
 | Async runtime | `tokio` 1 | Tauri's runtime; `tokio-util::sync::CancellationToken` |
 | SQLite | `rusqlite` (bundled sqlite, FTS5) | single writer connection behind a `Mutex`; WAL |
 | Keychain | `keyring` 3 | macOS Keychain / Windows Credential Manager |
@@ -110,6 +110,7 @@ GoTTS/
 │  │  ├─ stores/ …                # (P2+) settings / library / job / voices runes stores
 │  │  ├─ i18n/en.ts
 │  │  ├─ format.ts
+│  │  ├─ platform.ts              # data-platform + shortcut() glyphs (docs/01 §2)
 │  │  └─ theme.ts
 ├─ scripts/ (bump-version.sh)
 ├─ assets/icon-source.png         # source image for `pnpm tauri icon`
@@ -365,7 +366,9 @@ The contract above is the target; these are the deliberate deviations, all verif
 ## 8. Network, TLS, proxy
 
 - One shared `reqwest::Client` built at startup from settings:
-  - `proxy.mode = "system"` (default): rely on reqwest's OS proxy detection (`system-proxy` feature; env vars still respected). Matches user expectations on macOS (Clash etc. set system proxy).
+  - `proxy.mode = "system"` (default): environment first (`HTTPS_PROXY`/`https_proxy`/`ALL_PROXY`/`all_proxy`), then the desktop's settings — macOS `scutil --proxy`, Linux GNOME `gsettings` (`org.gnome.system.proxy` mode=`manual` → `.https` then `.http` host/port) and KDE `kioslaverc` (`[Proxy Settings]` `ProxyType=1` → `httpsProxy` then `httpProxy`). Clash & co. set the system proxy, so this is what users expect on both OSes.
+    - ⚠️ **reqwest's `system-proxy` only reads desktop settings on macOS** (`hyper-util`'s resolver has `mac.rs`/`win.rs`; Linux reads env vars only). Hence `http::desktop_proxy_url()` is read by us and, on Linux only, attached with `reqwest::Proxy::all(url)` in `build_client` when no env proxy is set (env stays on reqwest's path so `NO_PROXY` keeps working). macOS leaves reqwest's own `SCDynamicStore` reader in charge.
+    - Limits (deliberate, ADR-036): HTTPS wins over HTTP; `socksProxy`/SOCKS-only is ignored (Edge's WS tunnel needs HTTP `CONNECT`; `reqwest` still reads `ALL_PROXY=socks5://…` via env); **PAC scripts (`auto`/`ProxyType=2`) are not evaluated**; proxy exception lists (`ExceptionsList`, GNOME `ignore-hosts`, KDE `NoProxyFor`) are not applied on either OS — same behaviour as reqwest's macOS reader; `NO_PROXY` covers the env-var path only. `system_proxy_url()` caches per process for the WS path; `build_client` re-reads on every settings save.
   - `"manual"`: `reqwest::Proxy::all(url)`; invalid URL → settings save error.
   - `"off"`: `.no_proxy()`.
 - TLS: rustls with webpki roots (`rustls-tls-webpki-roots` feature) — no OpenSSL dependency; note: corporate MITM CAs won't be trusted in v2 (acceptable; documented in FAQ).
@@ -408,9 +411,10 @@ The contract above is the target; these are the deliberate deviations, all verif
     "windows": [{
       "label": "main", "title": "GoTTS",
       "width": 1100, "height": 720, "minWidth": 960, "minHeight": 640,
-      "titleBarStyle": "Overlay", "hiddenTitle": true,   // macOS; ignored on Windows
-      "trafficLightPosition": { "x": 18, "y": 26 },
-      "resizable": true, "center": true
+      "titleBarStyle": "Overlay", "hiddenTitle": true,   // macOS; ignored on Linux/Windows
+      "trafficLightPosition": { "x": 18, "y": 30.5 },     // centre 28 = header midline (docs/01 §2)
+      "resizable": true, "center": true,
+      "create": false             // built in lib.rs::create_main_window() with the platform init script
     }],
     "security": { "csp": "…", "assetProtocol": { "enable": true, "scope": ["$APPDATA/clips/**"] } }
   },
@@ -425,6 +429,7 @@ The contract above is the target; these are the deliberate deviations, all verif
 ```
 
 - `identifier` **com.activebook.gotts** is fixed. It determines `app_data_dir()` (`~/Library/Application Support/com.activebook.gotts`) and the keychain service name. Changing it silently orphans everyone's data → ADR-013.
+- **Main window is created in Rust, not by config** (`"create": false`): `lib.rs::create_main_window()` runs in `setup()` after `app.manage(state)` and `mount_events` and builds the window with `WebviewWindowBuilder::from_config(...).initialization_script("window.__GOTTS_PLATFORM__ = '<os>';")` — Tauri has no config key for init scripts, and this one must run before the page scripts so `data-platform` is on `<html>` before first paint (no flash). `tauri-plugin-window-state` still restores geometry: its `on_window_ready` hook also fires for windows built in setup. The `single_instance`, zoom and `data-tauri-drag-region` behaviours are unaffected (lookup by label `main`).
 - Version: single source is `src-tauri/Cargo.toml` `package.version`; `package.json` mirrors it (script `scripts/bump-version.sh`); `tauri.conf.json` omits `version` (Tauri reads Cargo).
 - macOS app menu: standard Edit menu wired (undo/redo/cut/copy/paste/select-all) — required for text fields to accept ⌘C/⌘V; Window menu default.
 

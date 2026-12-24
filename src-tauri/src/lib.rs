@@ -99,10 +99,37 @@ pub fn run() {
 
             app.manage(AppState::new(service));
             builder.mount_events(app)?;
+            // After state is managed and events are mounted, so no IPC can arrive early.
+            create_main_window(app)?;
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running GoTTS");
+}
+
+/// Build the main window from `tauri.conf.json` (`"create": false`) so its webview gets an
+/// initialization script before any page script runs. `window.__GOTTS_PLATFORM__` is what
+/// `src/lib/platform.ts` turns into `<html data-platform>` — the one switch for the
+/// platform-dependent visuals (docs/01 §2: macOS traffic-light insets vs Linux's native
+/// title bar, `⌘` vs `Ctrl+` copy). Tauri has no config key for initialization scripts,
+/// hence `from_config` here instead of the auto-created window. The window-state plugin
+/// still restores geometry: its `on_window_ready` hook fires for windows built in setup.
+fn create_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .cloned()
+        .ok_or("tauri.conf.json is missing the `main` window")?;
+    tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+        .initialization_script(format!(
+            "window.__GOTTS_PLATFORM__ = '{}';",
+            std::env::consts::OS
+        ))
+        .build()?;
+    Ok(())
 }
 
 /// `app_data_dir()` (derived from the bundle identifier), or `GOTTS_DATA_DIR` when set

@@ -32,8 +32,9 @@ Mockups:
 
 - Single window, resizable.
   - Default size: **1100 × 720**; min size **960 × 640**. Restore last size/position via `tauri-plugin-window-state` (single owner, ADR-029).
-- macOS: **overlay titlebar** (traffic lights over the app chrome), `hiddenTitle: true`, `trafficLightPosition {x: 18, y: 30.5}`. On macOS 26 the three buttons are ~66 px wide, so they occupy **x 18–84** of the top 56 px row. Rule: **no app chrome starts left of x = 96** in that row. **Vertically the pair is coupled:** tao's `inset_traffic_lights` makes the title-bar container `closeButtonHeight + y` tall with the buttons pinned to its bottom, so on macOS 26 the lights' centre = `y − 2.5` px from the window top — `y: 30.5` → lights y 22–34, **centre 28 = the 56 px header's midline** (same line as the rail brand glyph, the Settings chevron and title). `y: 26` put them at 23.5, 4.5 px above the header centre (x was right, y was not). **Change the header height ⇒ re-derive `y`.** The library rail's header uses `pl-[96px]` before the GoTTS logo/wordmark; the Settings header uses `pl-[88px]` + a 32 px icon button (chevron ink at x ≈ 101, aligned with the rail glyph). Everything else in that row is `data-tauri-drag-region`. The browser mock (`pnpm dev`) draws no traffic lights, so this can only be verified on the real app window.
-- Windows / Linux: **no overlay** — `titleBarStyle` / `trafficLightPosition` / `hiddenTitle` are macOS-only keys, so Tauri falls back to the OS title bar (Windows DWM caption; Linux the WM / GTK header bar — measured on Ubuntu 22.04 + Openbox: 20 px bar, title `GoTTS` centred, min/max/close right) and the webview starts below it. The Linux webview follows the **system** light/dark theme. **Known gap (not yet fixed):** the macOS-only insets (`pl-[96px]` rail, `pl-[88px]` Settings header) are still unconditional → on Linux/Windows the rail brand and the Settings chevron sit at x ≈ 97–101 with ~96 px of dead space before them. Fix = a platform token on `<html>` (`data-platform`): 96/88 px only on macOS, 12/16 px elsewhere.
+- macOS: **overlay titlebar** (traffic lights over the app chrome), `hiddenTitle: true`, `trafficLightPosition {x: 18, y: 30.5}`. On macOS 26 the three buttons are ~66 px wide, so they occupy **x 18–84** of the top 56 px row. Rule: **no app chrome starts left of x = 96** in that row. **Vertically the pair is coupled:** tao's `inset_traffic_lights` makes the title-bar container `closeButtonHeight + y` tall with the buttons pinned to its bottom, so on macOS 26 the lights' centre = `y − 2.5` px from the window top — `y: 30.5` → lights y 22–34, **centre 28 = the 56 px header's midline** (same line as the rail brand glyph, the Settings chevron and title). `y: 26` put them at 23.5, 4.5 px above the header centre (x was right, y was not). **Change the header height ⇒ re-derive `y`.** The library rail's header uses `pl-3 mac:pl-[96px]` before the GoTTS logo/wordmark; the Settings header uses `pl-4 mac:pl-[88px]` + a 32 px icon button (chevron ink at x ≈ 101, aligned with the rail glyph). Everything else in that row is `data-tauri-drag-region`. The browser mock (`pnpm dev`) draws no traffic lights, so this can only be verified on the real app window.
+- Windows / Linux: **no overlay** — `titleBarStyle` / `trafficLightPosition` / `hiddenTitle` are macOS-only keys, so Tauri falls back to the OS title bar (Windows DWM caption; Linux the WM / GTK header bar — measured on Ubuntu 22.04 + Openbox: 20 px bar, title `GoTTS` centred, min/max/close right) and the webview starts below it. The Linux webview follows the **system** light/dark theme. The macOS-only insets are gated by the `mac:` Tailwind variant (see the platform-token bullet below): on Linux the rail brand starts 12 px from the window edge and the Settings chevron ink sits ≈ 16 px from it — no dead space.
+- **Platform tokens (one switch for the differences above).** `src-tauri/tauri.conf.json` sets `"create": false` on the `main` window; `lib.rs::create_main_window()` builds it from the config in `setup()` and adds an initialization script `window.__GOTTS_PLATFORM__ = '<os>'` that runs before any page script (no first-frame flash). `src/lib/platform.ts` reads it (UA fallback) → `applyPlatform()` sets `<html data-platform="macos|linux">` before `mount()`, and `shortcut('⌘K')` rewrites the glyphs for non-mac (`⌘→Ctrl+`, `⇧→Shift+`, `↵→Enter`, `⌫→Backspace`). `src/app.css` defines `@custom-variant mac (&:where([data-platform='macos'] *))` — the only visual differences allowed by OS are the two insets (`pl-3 mac:pl-[96px]`, `pl-4 mac:pl-[88px]`). Copy that names the OS file manager is chosen in `en.ts` via `isMac` (`Reveal in Finder` vs `Show in Folder`). **Do not** fork whole components per OS or sniff the UA string; behavioural differences (system proxy, opener) live in Rust `#[cfg(target_os)]`.
 - Background: `--bg`. No native macOS vibrancy in v2.
 - Zoom: default 100%, `⌘+ / ⌘− / ⌘0` enabled (webview zoom).
 
@@ -66,8 +67,8 @@ Mockups:
 
 ### 3.1 Left rail — Library (fixed 260 px, full height)
 
-- **Header** (56 px, `pl-[96px]`): logo (red waveform glyph, 18 px) + wordmark `GoTTS` (16 px semibold). macOS traffic lights sit left of this row (x 18–84); 96 px leaves a 12 px gap before the glyph.
-- **Search field**: 32 px tall, rounded 8 px, `⌕ Search clips`, right-aligned `⌘F` hint. Debounced 150 ms. Searches `title` + `text` via FTS5 (`clips_fts`); empty query = browse.
+- **Header** (56 px, `pl-3 mac:pl-[96px]`): logo (red waveform glyph, 18 px) + wordmark `GoTTS` (16 px semibold). macOS traffic lights sit left of this row (x 18–84); 96 px leaves a 12 px gap before the glyph (Linux: 12 px from the window edge, same as the search field below).
+- **Search field**: 32 px tall, rounded 8 px, `⌕ Search clips`, right-aligned `⌘F` hint (`Ctrl+F` off macOS). Debounced 150 ms. Searches `title` + `text` via FTS5 (`clips_fts`); empty query = browse.
 - **Filter chips row**: horizontally scrollable; chips `All`, `Edge`, `Gemini`, `OpenRouter`, then `+1` overflow for BYOK providers that have clips. Single-select; `All` default. Persisted per session only.
 - **Clip list**: virtualized or simple windowed list (50/page, "load more" on scroll near bottom).
   - Group headers: `Today`, `Yesterday`, `Previous 7 days`, `Earlier` — or `December 2026` for older. 11 px uppercase muted.
@@ -79,7 +80,7 @@ Mockups:
     - **Click** = select + play (see §6.2). **Double-click** = also focus composer with clip text? No — double-click does nothing special.
   - Empty state: centered muted text `No clips yet` + sub `Type something and hit ⌘↵ — Edge TTS works without a key.`
   - Filtered-empty state: `No clips match "…"`.
-- **Footer** (pinned bottom): `47 clips · 312 MB` (11 px muted) and a link-button `Open folder` (reveals `clips/` in Finder/Explorer).
+- **Footer** (pinned bottom): `47 clips · 312 MB` (11 px muted) and a link-button `Reveal in Finder` (macOS) / `Open Folder` (Linux) that reveals `clips/`.
 
 ### 3.2 Right pane — Composer
 
@@ -125,10 +126,10 @@ Mockups:
 
 ### 3.3 Right pane — alternate view: Settings
 
-Full-window view (replaces the library rail and the composer). Header (56 px, `pl-[88px]`): **icon-only back button** on the left — 32 × 32 hit area, 20 px chevron at `strokeWidth 2.4` (no "Back" word; `aria-label`/`title` keep the accessible name), chevron ink at x ≈ 101, clear of the traffic lights — and **`Settings` centred over the whole window** (`text-16 font-semibold tracking-tight`, absolutely centred, `pointer-events-none` so it never blocks `data-tauri-drag-region`); `Esc` returns to composer.
+Full-window view (replaces the library rail and the composer). Header (56 px, `pl-4 mac:pl-[88px]`): **icon-only back button** on the left — 32 × 32 hit area, 20 px chevron at `strokeWidth 2.4` (no "Back" word; `aria-label`/`title` keep the accessible name), chevron ink at x ≈ 101 on macOS, clear of the traffic lights (Linux: ink ≈ 16 px from the window edge) — and **`Settings` centred over the whole window** (`text-16 font-semibold tracking-tight`, absolutely centred, `pointer-events-none` so it never blocks `data-tauri-drag-region`); `Esc` returns to composer.
 
 Tabs (vertical mini-nav on the left, 172 px): `General`, `Providers`, `Shortcuts`, `About`.
-- **General**: Theme (`System / Light / Dark` segmented), Auto-play after generate (switch), Clean Markdown before speaking (switch, default on), Proxy (`System / Off / Manual` + URL field when Manual), Default style text (input, used when no preset), `Import v1 data…` button (re-runs migration attempt; shows result), `Reveal data folder`. Switch (`Toggle.svelte`): 44 × 26 track, 20 px white knob, 3 px inset on every side (knob `left-[3px] top-[3px]`, on = `translate-x-[18px]`), on-track `--accent`, off-track `--line-strong`.
+- **General**: Theme (`System / Light / Dark` segmented), Auto-play after generate (switch), Clean Markdown before speaking (switch, default on), Proxy (`System / Off / Manual` + URL field when Manual; when `System` is selected a hint under the row says `System uses macOS Network, GNOME or KDE proxy settings, or HTTPS_PROXY / ALL_PROXY env vars.`), Default style text (input, used when no preset), `Import v1 data…` button (re-runs migration attempt; shows result), `Reveal data folder`. Switch (`Toggle.svelte`): 44 × 26 track, 20 px white knob, 3 px inset on every side (knob `left-[3px] top-[3px]`, on = `translate-x-[18px]`), on-track `--accent`, off-track `--line-strong`.
 - **Providers**: see §5.
 - **Shortcuts**: read-only table of the keyboard map (§7).
 - **About**: version, links (GitHub repo, docs, license Apache-2.0), `Check for updates` (only if updater enabled later), `Clear all clips` (danger, double-confirm typing count? simple confirm dialog via native `ask`).
@@ -269,7 +270,7 @@ States:
 
 - Click clip row → select + load into player + play (if same clip already playing: toggle pause).
 - Player `Reveal`, `…` menu per §3.2.
-- Clip `⋮` menu: `Play`, `Re-generate (prefill composer)`, `Copy text`, `Copy file path`, `Reveal in Finder`, `Rename…` (inline edit → `rename_clip`), `Delete` (immediate; toast `Deleted — Undo`? Undo of a delete needs file restore — implement as soft-restore: keep file, delete row in a 5 s undo window, then really unlink. Simpler v2: immediate hard delete + confirm via native ask when holding ⌥, otherwise immediate).
+- Clip `⋮` menu: `Play`, `Re-generate (prefill composer)`, `Copy text`, `Copy file path`, `Reveal in Finder` (macOS) / `Show in Folder` (Linux), `Rename…` (inline edit → `rename_clip`), `Delete` (immediate; toast `Deleted — Undo`? Undo of a delete needs file restore — implement as soft-restore: keep file, delete row in a 5 s undo window, then really unlink. Simpler v2: immediate hard delete + confirm via native ask when holding ⌥, otherwise immediate).
 
 ### 6.5 Provider failure during a job
 
@@ -303,6 +304,8 @@ If a provider's key is removed while its voice is active → pill warn state; ge
 | `←` `→` | Seek ±5 s | player focused |
 | `↑` `↓` `↵` | Navigate / select in popover, palette, clip list | lists |
 | `⌘1…9` on a preset chip? | — | not in v2 |
+
+On Linux every label is rendered by `shortcut()` (`src/lib/platform.ts`): `⌘→Ctrl+`, `⇧→Shift+`, `↵→Enter`, `⌫→Backspace` → `Ctrl+Shift+K`, `Ctrl+Backspace`, `Ctrl+Enter`, `Ctrl+F`, `Ctrl+,`, `Ctrl+O`; the key handler itself accepts `metaKey || ctrlKey`.
 
 (Global shortcuts *while the app is in the background* — `tauri-plugin-global-shortcut` — are a P5 nicety, not v2 core.)
 

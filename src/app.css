@@ -1,5 +1,10 @@
 @import 'tailwindcss';
 
+/* Platform variant — only the few OS-dependent visuals use it (docs/01 §2):
+   macOS overlay title bar (traffic-light insets) vs native title bar on Linux.
+   `<html data-platform>` is set by src/lib/platform.ts before mount. */
+@custom-variant mac (&:where([data-platform='macos'] *));
+
 /* ────────────────────────────────────────────────────────────────
    Design tokens — docs/01-product-ux.md §8
    Components use semantic names only (bg-surface, text-text-dim, …).

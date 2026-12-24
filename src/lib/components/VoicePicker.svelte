@@ -556,14 +556,18 @@
           onkeydown={(event) => void onProviderKeydown(event, index)}
         >
           {#if item.selected}
-            <span class="absolute left-0 top-2 bottom-2 w-[2px] rounded bg-accent" aria-hidden="true"
+            <span
+              class="absolute left-0 top-2 bottom-2 w-[2px] rounded bg-accent"
+              aria-hidden="true"
             ></span>
           {/if}
           <span
             class="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full text-[8px] font-semibold text-white"
             style="background:{providerAvatarBackground(item.id)}"
-            aria-hidden="true">{providerAvatarText(item.id)}</span
+            aria-hidden="true"
           >
+            {providerAvatarText(item.id)}
+          </span>
           <span class="min-w-0 flex-1 truncate">{item.name}</span>
           {#if item.holdsActive}
             <span
@@ -579,9 +583,9 @@
               : 'text-text-faint'}"
           >
             {#if item.locked}
-              <span title={en.voicePicker.keyRequired} aria-label={en.voicePicker.keyRequired}
-                ><Icon name="lock" size={11} /></span
-              >
+              <span title={en.voicePicker.keyRequired} aria-label={en.voicePicker.keyRequired}>
+                <Icon name="lock" size={11} />
+              </span>
             {:else if item.loading && item.total === 0}
               <span class="spinner" aria-label={en.voicePicker.loading}></span>
             {:else if tokens.length > 0}
@@ -608,8 +612,9 @@
               <span class="truncate text-13 font-semibold text-text">{active.name}</span>
               <span
                 class="shrink-0 rounded-4 bg-surface-3 px-1.5 py-0.5 text-9 font-semibold uppercase tracking-[0.04em] text-text-dim"
-                >{providerTierTag(active.id, active.card.tier)}</span
               >
+                {providerTierTag(active.id, active.card.tier)}
+              </span>
             </div>
             {#if detailSub !== ''}
               <div class="mt-0.5 truncate text-11 text-text-faint">{detailSub}</div>
@@ -636,7 +641,9 @@
         </div>
 
         {#if active.locked}
-          <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-8 pb-6 text-center">
+          <div
+            class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-8 pb-6 text-center"
+          >
             <span
               class="grid h-10 w-10 place-items-center rounded-full text-text-dim"
               style="background: color-mix(in srgb, {providerColor(active.id)} 25%, transparent)"
@@ -716,7 +723,9 @@
                   {/if}
                   <span
                     class="grid h-7 w-7 shrink-0 place-items-center rounded-full text-10 font-semibold text-text"
-                    style="background: color-mix(in srgb, {providerAvatarBackground(row.card.id)} 25%, transparent)"
+                    style="background: color-mix(in srgb, {providerAvatarBackground(
+                      row.card.id,
+                    )} 25%, transparent)"
                   >
                     {initials(row.voice.name)}
                   </span>

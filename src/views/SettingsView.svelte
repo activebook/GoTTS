@@ -21,8 +21,12 @@
        aligned with the library rail's logo glyph. A plain `pl-3` put `Back` under the traffic
        lights: the browser mock never draws them, only the real window does.
        Back is an icon-only bold chevron (the word was visual noise next to the lights); the
-       title is centred over the whole window and is the page's top-level heading. -->
-  <header class="relative flex h-14 shrink-0 items-center border-b border-line pl-[88px] pr-4" data-tauri-drag-region>
+       title is centred over the whole window and is the page's top-level heading.
+       Linux (native title bar): no traffic lights → the 16 px inset is all the header needs. -->
+  <header
+    class="relative flex h-14 shrink-0 items-center border-b border-line pl-4 pr-4 mac:pl-[88px]"
+    data-tauri-drag-region
+  >
     <button
       type="button"
       aria-label={en.settings.back}
@@ -35,8 +39,9 @@
     <!-- pointer-events-none: the label must not block the header's drag region. -->
     <span
       class="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-16 font-semibold tracking-tight text-text"
-      >{en.settings.title}</span
     >
+      {en.settings.title}
+    </span>
   </header>
 
   <!-- Left-aligned like VS Code's settings, not centred like a dialog: the nav then sits

@@ -10,6 +10,7 @@
     providerShortName,
   } from '../format';
   import { app } from '../state/app.svelte';
+  import { shortcut } from '../platform';
   import Icon from './Icon.svelte';
   import Menu, { type MenuItem } from './Menu.svelte';
 
@@ -136,10 +137,11 @@
   class="flex h-full w-[260px] shrink-0 flex-col border-r border-line bg-surface"
   aria-label="Library"
 >
-  <!-- Header (56 px). The macOS 26 traffic lights are ~66 px wide at x = 18, so anything
-       left of x ≈ 90 sits under them. 96 px leaves a 12 px gap before the glyph; the
-       brand row is the only content in this window chrome, the rest is drag region. -->
-  <div class="flex h-14 shrink-0 items-center gap-2 pl-[96px] pr-3" data-tauri-drag-region>
+  <!-- Header (56 px). macOS: overlay title bar — the lights are ~66 px wide at x = 18, so
+       anything left of x ≈ 90 sits under them; 96 px leaves a 12 px gap before the glyph.
+       Linux (native title bar): the webview starts below the OS bar → plain 12 px inset,
+       aligned with the search box. The row is the window's drag region either way. -->
+  <div class="flex h-14 shrink-0 items-center gap-2 pl-3 pr-3 mac:pl-[96px]" data-tauri-drag-region>
     <Icon name="waveform" size={18} class="shrink-0 text-accent" />
     <span class="text-16 font-semibold tracking-tight text-text">{en.app.name}</span>
   </div>
@@ -178,7 +180,7 @@
           <Icon name="x" size={11} />
         </button>
       {:else}
-        <span class="kbd shrink-0">⌘F</span>
+        <span class="kbd shrink-0">{shortcut('⌘F')}</span>
       {/if}
     </div>
   </div>
