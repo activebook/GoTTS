@@ -250,8 +250,13 @@
     </div>
   </header>
 
-  <!-- 3 px progress bar while a job runs -->
-  <div class="relative h-[3px] w-full shrink-0 overflow-hidden bg-transparent" aria-hidden="true">
+  <!-- 3 px progress bar while a job runs (track always visible so the fill reads as progress) -->
+  <div
+    class="relative h-[3px] w-full shrink-0 overflow-hidden transition-colors duration-150 {app.busy
+      ? 'bg-surface-3'
+      : 'bg-transparent'}"
+    aria-hidden="true"
+  >
     {#if app.busy}
       {#if percent <= 0}
         <div class="h-full w-1/4 animate-pulse rounded-full bg-accent"></div>
@@ -308,10 +313,11 @@
     <ErrorBanner />
 
     <div
-      class="relative flex min-h-[120px] max-h-[320px] flex-1 flex-col rounded-12 border bg-surface transition-colors duration-100 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20 {dropActive
+      class="relative flex min-h-[120px] flex-1 flex-col rounded-12 border bg-surface transition-colors duration-100 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20 {dropActive
         ? 'border-accent'
         : 'border-line'}"
       role="group"
+      aria-busy={app.busy}
       ondragover={onDragOver}
       ondragleave={onDragLeave}
       ondrop={(event) => void onDrop(event)}
@@ -335,7 +341,9 @@
         aria-live="polite"
       >
         {#if app.busy && app.job}
-          <span class="text-text-dim">{progressLabel(app.job)}</span>
+          <span class="rounded-6 bg-surface-2 px-1.5 py-0.5 text-text-dim">
+            {progressLabel(app.job)}
+          </span>
         {:else if app.draft.trim() !== ''}
           <span title={counts ? en.composer.counterTooltip(requests, counts.limit) : undefined}>
             {tooLong
