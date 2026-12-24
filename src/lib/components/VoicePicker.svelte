@@ -10,6 +10,7 @@
     relativeTime,
   } from '../format';
   import { app, type Voice } from '../state/app.svelte';
+  import { restoreFocusOnClose } from '../focus';
   import Icon from './Icon.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
@@ -182,12 +183,15 @@
     app.ensureOpenRouterModels();
   });
 
-  // Focus the search field on mount; stop any preview when the popover unmounts.
+  // Focus the search field on mount; stop any preview when the popover unmounts, and hand
+  // the caret back to the voice chip (⌘K then Esc should leave you where you were).
   $effect(() => {
     void tick().then(() => searchEl?.focus());
+    const handBack = restoreFocusOnClose(() => panel ?? null);
     return () => {
       if (hoverTimer) clearTimeout(hoverTimer);
       stopPreview();
+      handBack();
     };
   });
 

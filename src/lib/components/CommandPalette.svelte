@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import { en } from '../i18n/en';
   import { providerName } from '../format';
+  import { restoreFocusOnClose } from '../focus';
   import { app } from '../state/app.svelte';
   import Icon from './Icon.svelte';
 
@@ -120,6 +121,9 @@
   $effect(() => {
     void tick().then(() => inputEl?.focus());
   });
+
+  // Esc in the composer must leave the caret in the composer, not on <body>.
+  $effect(() => restoreFocusOnClose());
 
   $effect(() => {
     void query;
