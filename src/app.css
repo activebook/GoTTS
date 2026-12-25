@@ -1,0 +1,270 @@
+@import 'tailwindcss';
+
+/* Platform variant — only the few OS-dependent visuals use it (docs/01 §2):
+   macOS overlay title bar (traffic-light insets) vs native title bar on Linux.
+   `<html data-platform>` is set by src/lib/platform.ts before mount. */
+@custom-variant mac (&:where([data-platform='macos'] *));
+
+/* ────────────────────────────────────────────────────────────────
+   Design tokens — docs/01-product-ux.md §8
+   Components use semantic names only (bg-surface, text-text-dim, …).
+   ──────────────────────────────────────────────────────────────── */
+
+:root {
+  color-scheme: dark;
+
+  --bg: #0e1014;
+  --surface: #151920;
+  --surface-2: #1b2029;
+  --surface-3: #232936;
+  --line: #272d38;
+  --line-strong: #343c4b;
+  --text: #e8eaf0;
+  --text-dim: #8a92a3;
+  --text-faint: #5c6474;
+  --accent: #e5484d;
+  --accent-hover: #f05a5f;
+  --accent-press: #c93a3f;
+  --accent-soft: rgba(229, 72, 77, 0.14);
+  --success: #34c77b;
+  --warn: #f5a524;
+  --danger: #e5484d;
+  --danger-bg: rgba(229, 72, 77, 0.1);
+  --overlay: rgba(0, 0, 0, 0.55);
+
+  --shadow-popover: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f1f3f6;
+  --surface-3: #e8ebf0;
+  --line: #d7dce4;
+  --line-strong: #c2c9d6;
+  --text: #14171c;
+  --text-dim: #5b6472;
+  --text-faint: #8a93a3;
+  --accent-soft: rgba(229, 72, 77, 0.1);
+  --danger-bg: rgba(229, 72, 77, 0.08);
+
+  --shadow-popover: 0 12px 40px rgba(15, 23, 42, 0.18);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-text: var(--text);
+  --color-text-dim: var(--text-dim);
+  --color-text-faint: var(--text-faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-press: var(--accent-press);
+  --color-accent-soft: var(--accent-soft);
+  --color-success: var(--success);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace;
+
+  --text-11: 11px;
+  --text-12: 12px;
+  --text-13: 13px;
+  --text-14: 14px;
+  --text-16: 16px;
+  --text-20: 20px;
+  --text-28: 28px;
+
+  --radius-6: 6px;
+  --radius-8: 8px;
+  --radius-10: 10px;
+  --radius-12: 12px;
+  --radius-14: 14px;
+
+  --shadow-popover: var(--shadow-popover);
+}
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Text inputs and rendered text stay selectable (docs/01 §10). */
+  input,
+  textarea,
+  [data-selectable] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--surface-3);
+    border-radius: 9999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--line-strong);
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* Overlay title bar: anything marked as a drag region moves the window. */
+[data-tauri-drag-region] {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+[data-tauri-drag-region] button,
+[data-tauri-drag-region] input,
+[data-tauri-drag-region] a {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* ── Motion & small shared primitives (docs/01 §8.4) ─────────────────────── */
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes eq-bounce {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@layer components {
+  .popover-in {
+    animation: pop-in 180ms ease-out;
+  }
+
+  .modal-in {
+    animation: modal-in 160ms ease-out;
+  }
+
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+    border-top-color: currentColor;
+    animation: spin 700ms linear infinite;
+  }
+
+  .kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    padding: 0 4px;
+    height: 17px;
+    border-radius: 4px;
+    border: 1px solid var(--line-strong);
+    color: var(--text-faint);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 1;
+  }
+
+  /* Clip row equalizer: three bars, staggered. */
+  .eq {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 12px;
+  }
+  .eq i {
+    display: block;
+    width: 2px;
+    height: 100%;
+    border-radius: 1px;
+    background: var(--accent);
+    transform-origin: bottom;
+    animation: eq-bounce 900ms ease-in-out infinite;
+  }
+  .eq i:nth-child(2) {
+    animation-delay: 150ms;
+  }
+  .eq i:nth-child(3) {
+    animation-delay: 300ms;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

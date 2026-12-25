@@ -1,64 +1,29 @@
-# Specific to this project
-design.md
-/src/styles-output.css
-
-# Common Practice
-.DS_Store
-.env
-.gclient_done
-**/.npmrc
-.tags*
-.vs/
-.vscode/
-*.log
-*.pyc
-*.sln
-*.swp
-*.VC.db
-*.VC.VC.opendb
-*.vcxproj
-*.vcxproj.filters
-*.vcxproj.user
-*.xcodeproj
-/.idea/
-/dist/
-lib/
+# GoTTS — build & tool artifacts
 node_modules/
-SHASUMS256.txt
-# Keep the ROOT lockfile committed for reproducible CI builds (npm ci).
-# Nested lockfiles (e.g. inside node_modules) stay ignored via the node_modules rule above.
-!package-lock.json
-compile_commands.json
-.envrc
+dist/
+target/
+src-tauri/target/
 
-# npm package
-/npm/dist
-/npm/path.txt
-/npm/checksums.json
+# Tauri generated schemas (keep gen/schemas committed for IDE support)
+/src-tauri/gen/*
+!/src-tauri/gen/schemas/
 
-.npmrc
+# Env & secrets — never commit
+.env
+.env.*
+*.pem
+*.p12
 
-# Generated API definitions
-electron-api.json
-electron.d.ts
+# Editor / OS
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.log
 
-# Spec hash calculation
-spec/.hash
+# Agent / tooling scratch
+.workbuddy/
+.qodo/
 
-# Eslint Cache
-.eslintcache*
-
-# Generated native addon files
-/spec/fixtures/native-addon/echo/build/
-
-# If someone runs tsc this is where stuff will end up
-ts-gen
-
-# Used to accelerate CI builds
-.depshash
-
-# Used to accelerate builds after sync
-patches/mtime-cache.json
-
-spec/fixtures/logo.png
-out/
+# Local QA profiles created via GOTTS_DATA_DIR
+/gotts-qa*/

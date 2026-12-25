@@ -1,0 +1,13 @@
+# Pinned toolchain for GoTTS. `rustup` installs it automatically the first time `cargo`
+# runs inside this repo — the machine's default toolchain is left untouched.
+#
+# Why pinned: `specta 2.0.0-rc.29` (pulled in by `tauri-specta 2.0.0-rc.30` and
+# `tauri 2.13`'s `specta` feature) declares `rust-version = "1.95"`, so anything older
+# fails to resolve. The floor is recorded as `rust-version` in Cargo.toml; this file
+# pins what we actually build and lint with, so local runs and CI behave identically.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+# Universal macOS builds need both Apple targets (docs/07-build-release.md §6).
+targets = ["x86_64-apple-darwin", "aarch64-apple-darwin"]
+profile = "minimal"

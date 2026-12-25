@@ -1,0 +1,11 @@
+# Build output and dependencies
+dist
+node_modules
+target
+
+# Generated — `pnpm bindings` owns this file
+src/lib/api/bindings.ts
+
+# Not formatted by prettier
+pnpm-lock.yaml
+docs
